@@ -1,0 +1,230 @@
+package com.natanpg.ntzag
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+
+private val BgNavy = Color(0xFF0B1426)
+private val Accent = Color(0xFF2FB4FF)
+private val CardBg = Color(0xFF15223B)
+private val TextSecondary = Color(0xFF9FB3CC)
+
+private const val WHATSAPP_NUMBER = "554298040495" // DDI+DDD+número
+
+/** Tela de pareamento: mostra o QR code pra importar a lista pelo celular. */
+@Composable
+fun PairingScreen(ip: String?, port: Int, error: String?, onOpenContact: () -> Unit) {
+    val pairingUrl = if (ip != null) "http://$ip:$port" else null
+    val qrBitmap = remember(pairingUrl) {
+        pairingUrl?.let { runCatching { QrCode.generate(it) }.getOrNull() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgNavy),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("NTZag", color = Accent, fontSize = 32.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(24.dp))
+
+            if (error != null) {
+                Text(error, color = Color(0xFFFF6B6B), fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp))
+            }
+
+            if (qrBitmap != null) {
+                Image(
+                    bitmap = qrBitmap.asImageBitmap(),
+                    contentDescription = "QR code de pareamento",
+                    modifier = Modifier
+                        .size(260.dp)
+                        .background(Color.White, RoundedCornerShape(8.dp))
+                        .padding(16.dp)
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Aponte a câmera do celular pra este QR code\ne mande sua lista M3U ou Xtream",
+                    color = TextSecondary,
+                    fontSize = 15.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(pairingUrl ?: "", color = TextSecondary, fontSize = 12.sp)
+            } else {
+                CircularProgressIndicator(color = Accent)
+                Spacer(Modifier.height(12.dp))
+                Text("Procurando endereço de rede…", color = TextSecondary)
+            }
+
+            Spacer(Modifier.height(32.dp))
+            OutlinedButton(onClick = onOpenContact) {
+                Text("Precisa de ajuda?")
+            }
+        }
+    }
+}
+
+private val tabs = listOf("Início", "Canais", "Filmes/Séries", "Config")
+
+/** Tela inicial: abas e grade de canais/filmes carregados da lista. */
+@Composable
+fun HomeScreen(
+    channels: List<Channel>,
+    onPlay: (Channel) -> Unit,
+    onForgetPlaylist: () -> Unit,
+    onOpenContact: () -> Unit,
+) {
+    var selectedTab by remember { mutableStateOf(0) }
+
+    val liveChannels = remember(channels) { channels.filter { it.id.startsWith("live_") || it.id.startsWith("m3u_") } }
+    val vodChannels = remember(channels) { channels.filter { it.id.startsWith("vod_") } }
+
+    val visible = when (selectedTab) {
+        1 -> liveChannels
+        2 -> vodChannels
+        else -> channels
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgNavy)
+            .padding(24.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            tabs.forEachIndexed { index, title ->
+                val selected = index == selectedTab
+                Text(
+                    text = title,
+                    color = if (selected) Accent else TextSecondary,
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    fontSize = 16.sp,
+                    modifier = Modifier
+                        .padding(end = 28.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable { selectedTab = index }
+                        .padding(4.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+
+        when {
+            selectedTab == 3 -> SettingsPanel(onForgetPlaylist = onForgetPlaylist, onOpenContact = onOpenContact)
+            visible.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Nada por aqui ainda.", color = TextSecondary)
+            }
+            else -> LazyVerticalGrid(
+                columns = GridCells.Fixed(5),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items(visible, key = { it.id }) { channel ->
+                    ChannelCard(channel, onClick = { onPlay(channel) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelCard(channel: Channel, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .height(150.dp)
+            .background(CardBg, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentAlignment = Alignment.Center
+        ) {
+            if (channel.logoUrl != null) {
+                AsyncImage(
+                    model = channel.logoUrl,
+                    contentDescription = channel.name,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(channel.name.take(2).uppercase(), color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            channel.name,
+            color = Color.White,
+            fontSize = 13.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SettingsPanel(onForgetPlaylist: () -> Unit, onOpenContact: () -> Unit) {
+    Column {
+        Text("Configurações", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = onForgetPlaylist, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Text("Trocar de lista (parear de novo)", color = BgNavy)
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = onOpenContact) {
+            Text("Precisa de ajuda?")
+        }
+    }
+}
+
+/** Tela de contato: QR do WhatsApp + telefone, pra suporte. Manter sempre. */
+@Composable
+fun ContatoTeste(onBack: () -> Unit) {
+    val link = "https://wa.me/$WHATSAPP_NUMBER"
+    val qrBitmap = remember { runCatching { QrCode.generate(link) }.getOrNull() }
+
+    Box(
+        modifier = Modifier.fillMaxSize().background(BgNavy),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Fala com a gente", color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(20.dp))
+            if (qrBitmap != null) {
+                Image(
+                    bitmap = qrBitmap.asImageBitmap(),
+                    contentDescription = "QR do WhatsApp",
+                    modifier = Modifier
+                        .size(220.dp)
+                        .background(Color.White, RoundedCornerShape(8.dp))
+                        .padding(16.dp)
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("WhatsApp: +$WHATSAPP_NUMBER", color = TextSecondary, fontSize = 16.sp)
+            Spacer(Modifier.height(24.dp))
+            OutlinedButton(onClick = onBack) {
+                Text("Voltar")
+            }
+        }
+    }
+}
