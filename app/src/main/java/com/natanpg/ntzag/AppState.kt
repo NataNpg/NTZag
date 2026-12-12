@@ -76,7 +76,9 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     when (source.type) {
-                        SourceType.M3U -> M3uParser.parse(Net.getText(source.m3uUrl!!))
+                        SourceType.M3U -> Net.openStream(source.m3uUrl!!).use { resp ->
+                            M3uParser.parse(resp.body?.byteStream() ?: ByteArray(0).inputStream())
+                        }
                         SourceType.XTREAM -> Xtream.fetchChannels(
                             source.xtreamHost!!, source.xtreamUser!!, source.xtreamPass!!
                         )

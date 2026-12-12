@@ -23,12 +23,33 @@ object Net {
         return u
     }
 
-    fun getText(url: String): String {
+    /**
+     * Abre a resposta da URL (sem ler o corpo ainda). Se o servidor responder 429
+     * (muitas requisições) ou 503 (sobrecarregado), espera um pouco e tenta de novo —
+     * comum em painéis Xtream que limitam a quantidade de chamadas seguidas do mesmo IP.
+     * Quem chamar é responsável por fechar a resposta (use `.use { }`).
+     */
+    fun openStream(url: String, maxRetries: Int = 3): okhttp3.Response {
         val req = Request.Builder().url(normalizeUrl(url)).build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code}")
-            return resp.body?.string() ?: ""
+        var attempt = 0
+        while (true) {
+            val resp = client.newCall(req).execute()
+            if (resp.isSuccessful) return resp
+            val retryable = resp.code == 429 || resp.code == 503
+            val retryAfterSeconds = resp.header("Retry-After")?.toLongOrNull()
+            resp.close()
+            if (!retryable || attempt >= maxRetries) {
+                throw java.io.IOException("HTTP ${resp.code}")
+            }
+            val waitMs = retryAfterSeconds?.times(1000) ?: (1500L * (attempt + 1))
+            Thread.sleep(waitMs.coerceAtMost(8000))
+            attempt++
         }
+    }
+
+    /** Busca o texto inteiro da URL (só para respostas pequenas, tipo uma lista M3U). */
+    fun getText(url: String, maxRetries: Int = 3): String {
+        openStream(url, maxRetries).use { resp -> return resp.body?.string() ?: "" }
     }
 
     /** Endereço IPv4 local da TV na rede Wi-Fi/Ethernet, para montar a URL de pareamento. */

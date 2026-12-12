@@ -25,46 +25,50 @@ data class PlaylistSource(
 
 /**
  * Parser simples de listas M3U (#EXTM3U / #EXTINF).
+ * Lê linha por linha (streaming) em vez de carregar a lista inteira em memória de
+ * uma vez — listas de dezenas de milhares de canais podem ser grandes demais pra
+ * virar uma única String.
  */
 object M3uParser {
-    fun parse(content: String): List<Channel> {
-        val lines = content.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-        val result = mutableListOf<Channel>()
-        var i = 0
-        var counter = 0
-        while (i < lines.size) {
-            val line = lines[i]
-            if (line.startsWith("#EXTINF", ignoreCase = true)) {
-                val info = line.substringAfter(":", "")
-                val name = info.substringAfterLast(",").trim().ifEmpty { "Sem nome" }
-                val logo = Regex("tvg-logo=\"([^\"]*)\"").find(info)?.groupValues?.get(1)
-                val group = Regex("group-title=\"([^\"]*)\"").find(info)?.groupValues?.get(1) ?: "Geral"
+    private val tvgLogoRegex = Regex("tvg-logo=\"([^\"]*)\"")
+    private val groupTitleRegex = Regex("group-title=\"([^\"]*)\"")
 
-                var url: String? = null
-                var j = i + 1
-                while (j < lines.size) {
-                    val next = lines[j]
-                    if (!next.startsWith("#")) {
-                        url = next
-                        break
-                    }
-                    j++
-                }
-                if (url != null) {
-                    counter++
-                    result.add(
-                        Channel(
-                            id = "m3u_$counter",
-                            name = name,
-                            logoUrl = logo,
-                            groupTitle = group,
-                            streamUrl = url,
+    fun parse(content: String): List<Channel> = parse(content.byteInputStream())
+
+    fun parse(input: java.io.InputStream): List<Channel> {
+        val result = mutableListOf<Channel>()
+        var counter = 0
+        var pendingName: String? = null
+        var pendingLogo: String? = null
+        var pendingGroup: String? = null
+
+        input.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            for (raw in lines) {
+                val line = raw.trim()
+                if (line.isEmpty()) continue
+                if (line.startsWith("#EXTINF", ignoreCase = true)) {
+                    val info = line.substringAfter(":", "")
+                    pendingName = info.substringAfterLast(",").trim().ifEmpty { "Sem nome" }
+                    pendingLogo = tvgLogoRegex.find(info)?.groupValues?.get(1)
+                    pendingGroup = groupTitleRegex.find(info)?.groupValues?.get(1) ?: "Geral"
+                } else if (!line.startsWith("#")) {
+                    if (pendingName != null) {
+                        counter++
+                        result.add(
+                            Channel(
+                                id = "m3u_$counter",
+                                name = pendingName ?: "Sem nome",
+                                logoUrl = pendingLogo,
+                                groupTitle = pendingGroup ?: "Geral",
+                                streamUrl = line,
+                            )
                         )
-                    )
-                    i = j
+                        pendingName = null
+                        pendingLogo = null
+                        pendingGroup = null
+                    }
                 }
             }
-            i++
         }
         return result
     }

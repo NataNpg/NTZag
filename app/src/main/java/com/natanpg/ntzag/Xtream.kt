@@ -1,16 +1,34 @@
 package com.natanpg.ntzag
 
-import org.json.JSONArray
-import org.json.JSONObject
+import android.util.JsonReader
+import android.util.JsonToken
+import java.io.InputStreamReader
 
 /**
  * Cliente simples para o protocolo Xtream Codes (painéis de IPTV).
  * Busca canais ao vivo e filmes (VOD) e monta as URLs de reprodução.
+ *
+ * O parsing é feito em streaming (JsonReader), item por item, em vez de carregar
+ * a lista inteira em memória de uma vez — painéis grandes (dezenas de milhares de
+ * canais) derrubavam o app com OutOfMemoryError ao montar a árvore JSON completa.
  */
 object Xtream {
 
     private fun base(host: String): String {
         return Net.normalizeUrl(host).trimEnd('/')
+    }
+
+    private fun nextStringOrNull(reader: JsonReader): String? {
+        return if (reader.peek() == JsonToken.NULL) {
+            reader.nextNull()
+            null
+        } else {
+            runCatching { reader.nextString() }.getOrElse {
+                // campo com tipo inesperado (objeto/array) — ignora e segue
+                reader.skipValue()
+                null
+            }
+        }
     }
 
     fun fetchChannels(host: String, user: String, pass: String): List<Channel> {
@@ -24,33 +42,55 @@ object Xtream {
         // Canais ao vivo
         runCatching {
             val url = "$b/player_api.php?username=$user&password=$pass&action=get_live_streams"
-            val arr = JSONArray(Net.getText(url))
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val streamId = o.optInt("stream_id")
-                val name = o.optString("name", "Canal $streamId")
-                val logo = o.optString("stream_icon", null)
-                val catId = o.optString("category_id", "")
-                val group = liveCategories[catId] ?: "Canais"
-                val streamUrl = "$b/live/$user/$pass/$streamId.m3u8"
-                result.add(Channel("live_$streamId", name, logo.ifBlank { null }, group, streamUrl))
+            streamItems(url) { reader ->
+                var streamId: String? = null
+                var name: String? = null
+                var logo: String? = null
+                var catId: String? = null
+                readObjectFields(reader) { field ->
+                    when (field) {
+                        "stream_id" -> streamId = nextStringOrNull(reader)
+                        "name" -> name = nextStringOrNull(reader)
+                        "stream_icon" -> logo = nextStringOrNull(reader)
+                        "category_id" -> catId = nextStringOrNull(reader)
+                        else -> reader.skipValue()
+                    }
+                }
+                val id = streamId
+                if (id != null) {
+                    val group = liveCategories[catId] ?: "Canais"
+                    val streamUrl = "$b/live/$user/$pass/$id.m3u8"
+                    result.add(Channel("live_$id", name ?: "Canal $id", logo?.ifBlank { null }, group, streamUrl))
+                }
             }
         }
 
         // Filmes (VOD)
         runCatching {
             val url = "$b/player_api.php?username=$user&password=$pass&action=get_vod_streams"
-            val arr = JSONArray(Net.getText(url))
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val streamId = o.optInt("stream_id")
-                val name = o.optString("name", "Filme $streamId")
-                val logo = o.optString("stream_icon", null)
-                val catId = o.optString("category_id", "")
-                val group = vodCategories[catId] ?: "Filmes"
-                val ext = o.optString("container_extension", "mp4").ifBlank { "mp4" }
-                val streamUrl = "$b/movie/$user/$pass/$streamId.$ext"
-                result.add(Channel("vod_$streamId", name, logo.ifBlank { null }, group, streamUrl))
+            streamItems(url) { reader ->
+                var streamId: String? = null
+                var name: String? = null
+                var logo: String? = null
+                var catId: String? = null
+                var ext: String? = null
+                readObjectFields(reader) { field ->
+                    when (field) {
+                        "stream_id" -> streamId = nextStringOrNull(reader)
+                        "name" -> name = nextStringOrNull(reader)
+                        "stream_icon" -> logo = nextStringOrNull(reader)
+                        "category_id" -> catId = nextStringOrNull(reader)
+                        "container_extension" -> ext = nextStringOrNull(reader)
+                        else -> reader.skipValue()
+                    }
+                }
+                val id = streamId
+                if (id != null) {
+                    val group = vodCategories[catId] ?: "Filmes"
+                    val extension = ext?.ifBlank { "mp4" } ?: "mp4"
+                    val streamUrl = "$b/movie/$user/$pass/$id.$extension"
+                    result.add(Channel("vod_$id", name ?: "Filme $id", logo?.ifBlank { null }, group, streamUrl))
+                }
             }
         }
 
@@ -58,15 +98,50 @@ object Xtream {
     }
 
     private fun fetchCategoryMap(base: String, user: String, pass: String, action: String): Map<String, String> {
-        return runCatching {
+        val map = mutableMapOf<String, String>()
+        runCatching {
             val url = "$base/player_api.php?username=$user&password=$pass&action=$action"
-            val arr = JSONArray(Net.getText(url))
-            val map = mutableMapOf<String, String>()
-            for (i in 0 until arr.length()) {
-                val o: JSONObject = arr.getJSONObject(i)
-                map[o.optString("category_id")] = o.optString("category_name")
+            streamItems(url) { reader ->
+                var id: String? = null
+                var name: String? = null
+                readObjectFields(reader) { field ->
+                    when (field) {
+                        "category_id" -> id = nextStringOrNull(reader)
+                        "category_name" -> name = nextStringOrNull(reader)
+                        else -> reader.skipValue()
+                    }
+                }
+                if (id != null) map[id!!] = name ?: ""
             }
-            map
-        }.getOrDefault(emptyMap())
+        }
+        return map
+    }
+
+    /** Lê um array JSON do servidor item por item, sem montar a árvore inteira em memória. */
+    private fun streamItems(url: String, onItem: (JsonReader) -> Unit) {
+        Net.openStream(url).use { resp ->
+            val body = resp.body ?: return
+            JsonReader(InputStreamReader(body.byteStream(), Charsets.UTF_8)).use { reader ->
+                if (reader.peek() != JsonToken.BEGIN_ARRAY) return // painel respondeu erro/objeto, não lista
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                        onItem(reader)
+                    } else {
+                        reader.skipValue()
+                    }
+                }
+                reader.endArray()
+            }
+        }
+    }
+
+    private fun readObjectFields(reader: JsonReader, onField: (String) -> Unit) {
+        reader.beginObject()
+        while (reader.hasNext()) {
+            val field = reader.nextName()
+            onField(field)
+        }
+        reader.endObject()
     }
 }
