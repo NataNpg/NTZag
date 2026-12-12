@@ -10,11 +10,7 @@ import org.json.JSONObject
 object Xtream {
 
     private fun base(host: String): String {
-        var h = host.trim()
-        if (!h.startsWith("http://") && !h.startsWith("https://")) {
-            h = "http://$h"
-        }
-        return h.trimEnd('/')
+        return Net.normalizeUrl(host).trimEnd('/')
     }
 
     fun fetchChannels(host: String, user: String, pass: String): List<Channel> {

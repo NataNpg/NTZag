@@ -11,8 +11,20 @@ object Net {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    /**
+     * Limpa espaços (inclusive invisíveis, tipo colados do teclado) e garante que
+     * a URL comece com http:// ou https:// antes de usar.
+     */
+    fun normalizeUrl(raw: String): String {
+        var u = raw.trim { it.isWhitespace() || it == '​' || it == '﻿' }
+        if (!u.startsWith("http://", ignoreCase = true) && !u.startsWith("https://", ignoreCase = true)) {
+            u = "http://$u"
+        }
+        return u
+    }
+
     fun getText(url: String): String {
-        val req = Request.Builder().url(url).build()
+        val req = Request.Builder().url(normalizeUrl(url)).build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code}")
             return resp.body?.string() ?: ""
