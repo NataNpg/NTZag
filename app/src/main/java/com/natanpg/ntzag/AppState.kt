@@ -102,18 +102,30 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
                 isLoading = false
                 loadError = "Não deu pra carregar a lista: ${friendlyError(it)}"
                 screen = Screen.Pairing
+                if (isInvalidUrlError(it)) {
+                    // Endereço com formato inválido nunca vai funcionar sozinho de novo:
+                    // apaga a lista salva pra não ficar repetindo o mesmo erro toda vez
+                    // que o app abre, e deixa o usuário digitar/escanear de novo.
+                    store.clear()
+                }
                 startPairingServer()
             }
         }
+    }
+
+    /** true quando o erro é de endereço mal formado (nunca vai se resolver sozinho numa nova tentativa). */
+    private fun isInvalidUrlError(e: Throwable): Boolean {
+        val msg = e.message ?: ""
+        return msg.contains("Invalid URL host", ignoreCase = true) ||
+            msg.contains("Expected URL scheme", ignoreCase = true) ||
+            msg.contains("unexpected url", ignoreCase = true)
     }
 
     /** Traduz exceções técnicas (OkHttp, rede) em mensagens simples, em português. */
     private fun friendlyError(e: Throwable): String {
         val msg = e.message ?: ""
         return when {
-            msg.contains("Invalid URL host", ignoreCase = true) ||
-                msg.contains("Expected URL scheme", ignoreCase = true) ||
-                msg.contains("unexpected url", ignoreCase = true) ->
+            isInvalidUrlError(e) ->
                 "o endereço digitado não é um link válido. Confira e digite de novo (ex: http://seuservidor.com:8080)."
             e is java.net.UnknownHostException ->
                 "não encontrei esse servidor. Confira o endereço e a internet da TV."
