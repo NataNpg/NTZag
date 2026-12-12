@@ -40,9 +40,9 @@ jobs:
           key: gradle-${{ hashFiles('**/*.gradle*', 'gradle/wrapper/gradle-wrapper.properties') }}
 
       - name: Decode keystore
-        if: ${{ secrets.NTZAG_KEYSTORE_B64 != '' }}
         env:
           NTZAG_KEYSTORE_B64: ${{ secrets.NTZAG_KEYSTORE_B64 }}
+        if: ${{ env.NTZAG_KEYSTORE_B64 != '' }}
         run: |
           echo "$NTZAG_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ntzag-release.jks"
           echo "NTZAG_KEYSTORE_PATH=$RUNNER_TEMP/ntzag-release.jks" >> "$GITHUB_ENV"
@@ -53,3 +53,20 @@ jobs:
           NTZAG_KEY_ALIAS: ${{ secrets.NTZAG_KEY_ALIAS }}
           NTZAG_KEY_PASSWORD: ${{ secrets.NTZAG_KEY_PASSWORD }}
         run: ./gradlew assembleRelease --stacktrace
+
+      - name: Prepare release asset
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/NTZag.apk
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/NTZag-armeabi-v7a.apk
+
+      - name: Publish tv-latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: tv-latest
+          name: "NTZag (build automático)"
+          body: "Build automático a partir do commit ${{ github.sha }}."
+          files: |
+            dist/NTZag.apk
+            dist/NTZag-armeabi-v7a.apk
+          make_latest: false
