@@ -34,4 +34,13 @@ class Store(context: Context) {
     fun clear() {
         prefs.edit().clear().apply()
     }
+
+    /** Favoritos: guarda só os ids dos canais marcados. */
+    fun getFavorites(): Set<String> {
+        return prefs.getStringSet("favorites", emptySet()) ?: emptySet()
+    }
+
+    fun saveFavorites(ids: Set<String>) {
+        prefs.edit().putStringSet("favorites", ids).apply()
+    }
 }

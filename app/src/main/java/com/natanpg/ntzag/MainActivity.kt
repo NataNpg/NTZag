@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
                 )
                 is Screen.Home -> HomeScreen(
                     channels = appState.channels,
+                    favorites = appState.favorites,
+                    onToggleFavorite = { channel -> appState.toggleFavorite(channel.id) },
                     onPlay = { channel ->
                         previousScreen.value = Screen.Home
                         appState.goTo(Screen.Player(channel))

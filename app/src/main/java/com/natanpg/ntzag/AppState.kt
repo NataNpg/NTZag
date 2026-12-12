@@ -35,13 +35,22 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
     var pairingServer: PairingServer? = null
         private set
 
+    var favorites by mutableStateOf<Set<String>>(emptySet())
+        private set
+
     fun start() {
+        favorites = store.getFavorites()
         val saved = store.loadPlaylist()
         if (saved != null) {
             loadPlaylist(saved)
         } else {
             startPairingServer()
         }
+    }
+
+    fun toggleFavorite(channelId: String) {
+        favorites = if (channelId in favorites) favorites - channelId else favorites + channelId
+        store.saveFavorites(favorites)
     }
 
     fun startPairingServer() {

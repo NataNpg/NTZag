@@ -82,6 +82,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
 
     // Video engine: ExoPlayer (Media3) + FFmpeg decoder extension — DO NOT swap for libVLC.
     implementation("androidx.media3:media3-exoplayer:1.3.1")
