@@ -42,7 +42,7 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
         favorites = store.getFavorites()
         val saved = store.loadPlaylist()
         if (saved != null) {
-            loadPlaylist(saved)
+            loadPlaylist(saved, isAutoLoad = true)
         } else {
             startPairingServer()
         }
@@ -78,7 +78,7 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
         loadPlaylist(source)
     }
 
-    fun loadPlaylist(source: PlaylistSource) {
+    fun loadPlaylist(source: PlaylistSource, isAutoLoad: Boolean = false) {
         isLoading = true
         loadError = null
         scope.launch {
@@ -100,7 +100,13 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
                 screen = Screen.Home
             }.onFailure {
                 isLoading = false
-                loadError = "Não deu pra carregar a lista: ${friendlyError(it)}"
+                val tried = when (source.type) {
+                    SourceType.M3U -> source.m3uUrl
+                    SourceType.XTREAM -> source.xtreamHost
+                }
+                val origin = if (isAutoLoad) "[lista salva antes]" else "[lista que você acabou de mandar]"
+                val triedSuffix = if (isInvalidUrlError(it)) " $origin (\"${tried ?: ""}\")" else " $origin"
+                loadError = "Não deu pra carregar a lista: ${friendlyError(it)}$triedSuffix"
                 screen = Screen.Pairing
                 if (isInvalidUrlError(it)) {
                     // Endereço com formato inválido nunca vai funcionar sozinho de novo:
