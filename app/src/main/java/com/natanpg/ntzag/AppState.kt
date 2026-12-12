@@ -53,7 +53,7 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
                 loadPlaylist(source)
             }
         }
-        runCatching { server.start(PairingServer.SOCKET_READ_TIMEOUT, true) }
+        runCatching { server.start(5000, true) }
         pairingServer = server
     }
 
