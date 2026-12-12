@@ -46,7 +46,8 @@ class MainActivity : ComponentActivity() {
                     onOpenContact = {
                         previousScreen.value = Screen.Pairing
                         appState.goTo(Screen.Contact)
-                    }
+                    },
+                    onManualSubmit = { source -> appState.submitManual(source) }
                 )
                 is Screen.Home -> HomeScreen(
                     channels = appState.channels,

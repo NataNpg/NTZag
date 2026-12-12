@@ -28,9 +28,15 @@ private val TextSecondary = Color(0xFF9FB3CC)
 
 private const val WHATSAPP_NUMBER = "554298040495" // DDI+DDD+número
 
-/** Tela de pareamento: mostra o QR code pra importar a lista pelo celular. */
+/** Tela de pareamento: QR code pra importar pelo celular, com a opção de digitar a lista direto na TV ao lado. */
 @Composable
-fun PairingScreen(ip: String?, port: Int, error: String?, onOpenContact: () -> Unit) {
+fun PairingScreen(
+    ip: String?,
+    port: Int,
+    error: String?,
+    onOpenContact: () -> Unit,
+    onManualSubmit: (PlaylistSource) -> Unit,
+) {
     val pairingUrl = if (ip != null) "http://$ip:$port" else null
     val qrBitmap = remember(pairingUrl) {
         pairingUrl?.let { runCatching { QrCode.generate(it) }.getOrNull() }
@@ -39,46 +45,189 @@ fun PairingScreen(ip: String?, port: Int, error: String?, onOpenContact: () -> U
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgNavy),
-        contentAlignment = Alignment.Center
+            .background(BgNavy)
+            .padding(32.dp),
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("NTZag", color = Accent, fontSize = 32.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(24.dp))
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Lado esquerdo: QR code pra parear pelo celular.
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("NTZag", color = Accent, fontSize = 32.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(24.dp))
 
-            if (error != null) {
-                Text(error, color = Color(0xFFFF6B6B), fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp))
+                if (error != null) {
+                    Text(error, color = Color(0xFFFF6B6B), fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp), textAlign = TextAlign.Center)
+                }
+
+                if (qrBitmap != null) {
+                    Image(
+                        bitmap = qrBitmap.asImageBitmap(),
+                        contentDescription = "QR code de pareamento",
+                        modifier = Modifier
+                            .size(220.dp)
+                            .background(Color.White, RoundedCornerShape(8.dp))
+                            .padding(16.dp)
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Aponte a câmera do celular pra este QR code\ne mande sua lista M3U ou Xtream",
+                        color = TextSecondary,
+                        fontSize = 15.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(pairingUrl ?: "", color = TextSecondary, fontSize = 12.sp)
+                } else {
+                    CircularProgressIndicator(color = Accent)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Procurando endereço de rede…", color = TextSecondary)
+                }
+
+                Spacer(Modifier.height(24.dp))
+                OutlinedButton(onClick = onOpenContact) {
+                    Text("Precisa de ajuda?")
+                }
             }
 
-            if (qrBitmap != null) {
-                Image(
-                    bitmap = qrBitmap.asImageBitmap(),
-                    contentDescription = "QR code de pareamento",
-                    modifier = Modifier
-                        .size(260.dp)
-                        .background(Color.White, RoundedCornerShape(8.dp))
-                        .padding(16.dp)
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    "Aponte a câmera do celular pra este QR code\ne mande sua lista M3U ou Xtream",
-                    color = TextSecondary,
-                    fontSize = 15.sp,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(pairingUrl ?: "", color = TextSecondary, fontSize = 12.sp)
-            } else {
-                CircularProgressIndicator(color = Accent)
-                Spacer(Modifier.height(12.dp))
-                Text("Procurando endereço de rede…", color = TextSecondary)
-            }
+            // Divisória
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight(0.7f)
+                    .background(CardBg)
+            )
 
-            Spacer(Modifier.height(32.dp))
-            OutlinedButton(onClick = onOpenContact) {
-                Text("Precisa de ajuda?")
+            // Lado direito: digitar a lista direto na TV, com o controle remoto.
+            Column(
+                modifier = Modifier.weight(1f),
+            ) {
+                ManualEntryForm(onSubmit = onManualSubmit)
             }
         }
+    }
+}
+
+/** Formulário pra digitar M3U ou Xtream direto na TV, sem precisar do celular. */
+@Composable
+private fun ManualEntryForm(onSubmit: (PlaylistSource) -> Unit) {
+    var selectedTab by remember { mutableStateOf(0) } // 0 = M3U, 1 = Xtream
+    var m3uUrl by remember { mutableStateOf("") }
+    var xtreamHost by remember { mutableStateOf("") }
+    var xtreamUser by remember { mutableStateOf("") }
+    var xtreamPass by remember { mutableStateOf("") }
+    var formError by remember { mutableStateOf<String?>(null) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+        focusedContainerColor = CardBg,
+        unfocusedContainerColor = CardBg,
+        focusedBorderColor = Accent,
+        unfocusedBorderColor = TextSecondary,
+        focusedLabelColor = Accent,
+        unfocusedLabelColor = TextSecondary,
+        cursorColor = Accent,
+    )
+
+    Text("Digitar a lista na TV", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+    Spacer(Modifier.height(16.dp))
+
+    Row {
+        listOf("Lista M3U", "Xtream Codes").forEachIndexed { index, title ->
+            val selected = index == selectedTab
+            Text(
+                text = title,
+                color = if (selected) Accent else TextSecondary,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                fontSize = 15.sp,
+                modifier = Modifier
+                    .padding(end = 24.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable { selectedTab = index; formError = null }
+                    .padding(6.dp)
+            )
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+
+    if (selectedTab == 0) {
+        OutlinedTextField(
+            value = m3uUrl,
+            onValueChange = { m3uUrl = it; formError = null },
+            label = { Text("URL da lista M3U") },
+            placeholder = { Text("http://seuservidor.com/lista.m3u") },
+            singleLine = true,
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
+        OutlinedTextField(
+            value = xtreamHost,
+            onValueChange = { xtreamHost = it; formError = null },
+            label = { Text("Endereço do servidor") },
+            placeholder = { Text("http://seuservidor.com:8080") },
+            singleLine = true,
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = xtreamUser,
+            onValueChange = { xtreamUser = it; formError = null },
+            label = { Text("Usuário") },
+            singleLine = true,
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = xtreamPass,
+            onValueChange = { xtreamPass = it; formError = null },
+            label = { Text("Senha") },
+            singleLine = true,
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    if (formError != null) {
+        Spacer(Modifier.height(10.dp))
+        Text(formError!!, color = Color(0xFFFF6B6B), fontSize = 13.sp)
+    }
+
+    Spacer(Modifier.height(20.dp))
+    Button(
+        onClick = {
+            if (selectedTab == 0) {
+                if (m3uUrl.isBlank()) {
+                    formError = "Preencha a URL da lista."
+                } else {
+                    onSubmit(PlaylistSource(type = SourceType.M3U, m3uUrl = m3uUrl.trim()))
+                }
+            } else {
+                if (xtreamHost.isBlank() || xtreamUser.isBlank() || xtreamPass.isBlank()) {
+                    formError = "Preencha servidor, usuário e senha."
+                } else {
+                    onSubmit(
+                        PlaylistSource(
+                            type = SourceType.XTREAM,
+                            xtreamHost = xtreamHost.trim(),
+                            xtreamUser = xtreamUser.trim(),
+                            xtreamPass = xtreamPass.trim(),
+                        )
+                    )
+                }
+            }
+        },
+        colors = ButtonDefaults.buttonColors(containerColor = Accent),
+    ) {
+        Text("Conectar", color = BgNavy)
     }
 }
 

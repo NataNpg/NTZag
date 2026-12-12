@@ -62,6 +62,13 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
         pairingServer = null
     }
 
+    /** Usada quando a lista é digitada direto na TV, ao lado do QR code. */
+    fun submitManual(source: PlaylistSource) {
+        store.savePlaylist(source)
+        stopPairingServer()
+        loadPlaylist(source)
+    }
+
     fun loadPlaylist(source: PlaylistSource) {
         isLoading = true
         loadError = null
