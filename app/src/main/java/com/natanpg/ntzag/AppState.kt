@@ -91,10 +91,30 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
                 screen = Screen.Home
             }.onFailure {
                 isLoading = false
-                loadError = "Não deu pra carregar a lista: ${it.message ?: "erro desconhecido"}"
+                loadError = "Não deu pra carregar a lista: ${friendlyError(it)}"
                 screen = Screen.Pairing
                 startPairingServer()
             }
+        }
+    }
+
+    /** Traduz exceções técnicas (OkHttp, rede) em mensagens simples, em português. */
+    private fun friendlyError(e: Throwable): String {
+        val msg = e.message ?: ""
+        return when {
+            msg.contains("Invalid URL host", ignoreCase = true) ||
+                msg.contains("Expected URL scheme", ignoreCase = true) ||
+                msg.contains("unexpected url", ignoreCase = true) ->
+                "o endereço digitado não é um link válido. Confira e digite de novo (ex: http://seuservidor.com:8080)."
+            e is java.net.UnknownHostException ->
+                "não encontrei esse servidor. Confira o endereço e a internet da TV."
+            e is java.net.SocketTimeoutException ->
+                "o servidor demorou demais pra responder. Tenta de novo."
+            msg.contains("HTTP 401") || msg.contains("HTTP 403") ->
+                "usuário ou senha incorretos."
+            msg.contains("HTTP 404") ->
+                "endereço não encontrado nesse servidor (confira se a porta está certa)."
+            else -> msg.ifBlank { "erro desconhecido" }
         }
     }
 

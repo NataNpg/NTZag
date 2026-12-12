@@ -205,19 +205,25 @@ private fun ManualEntryForm(onSubmit: (PlaylistSource) -> Unit) {
     Button(
         onClick = {
             if (selectedTab == 0) {
-                if (m3uUrl.isBlank()) {
-                    formError = "Preencha a URL da lista."
+                val url = m3uUrl.trim()
+                val hostPart = url.removePrefix("http://").removePrefix("https://").trim()
+                if (url.isBlank() || hostPart.length < 4 || !hostPart.contains(".")) {
+                    formError = "Digite o endereço completo da lista (ex: http://seuservidor.com/lista.m3u)."
                 } else {
-                    onSubmit(PlaylistSource(type = SourceType.M3U, m3uUrl = m3uUrl.trim()))
+                    onSubmit(PlaylistSource(type = SourceType.M3U, m3uUrl = url))
                 }
             } else {
-                if (xtreamHost.isBlank() || xtreamUser.isBlank() || xtreamPass.isBlank()) {
-                    formError = "Preencha servidor, usuário e senha."
+                val host = xtreamHost.trim()
+                val hostPart = host.removePrefix("http://").removePrefix("https://").trim()
+                if (host.isBlank() || hostPart.length < 4 || !hostPart.contains(".")) {
+                    formError = "Digite o endereço completo do servidor (ex: http://seuservidor.com:8080)."
+                } else if (xtreamUser.isBlank() || xtreamPass.isBlank()) {
+                    formError = "Preencha usuário e senha."
                 } else {
                     onSubmit(
                         PlaylistSource(
                             type = SourceType.XTREAM,
-                            xtreamHost = xtreamHost.trim(),
+                            xtreamHost = host,
                             xtreamUser = xtreamUser.trim(),
                             xtreamPass = xtreamPass.trim(),
                         )

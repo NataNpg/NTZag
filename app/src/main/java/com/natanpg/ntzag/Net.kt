@@ -17,7 +17,19 @@ object Net {
      */
     fun normalizeUrl(raw: String): String {
         var u = raw.trim { it.isWhitespace() || it == '​' || it == '﻿' }
-        if (!u.startsWith("http://", ignoreCase = true) && !u.startsWith("https://", ignoreCase = true)) {
+        // colapsa esquemas repetidos (ex: "http://http://host" -> "http://host"),
+        // que podem acontecer com autocompletar de teclado de TV
+        val schemeRegex = Regex("^(https?)://", RegexOption.IGNORE_CASE)
+        val first = schemeRegex.find(u)
+        if (first != null) {
+            val scheme = first.groupValues[1].lowercase()
+            var rest = u.substring(first.range.last + 1)
+            while (true) {
+                val next = schemeRegex.find(rest) ?: break
+                rest = rest.substring(next.range.last + 1)
+            }
+            u = "$scheme://$rest"
+        } else {
             u = "http://$u"
         }
         return u
