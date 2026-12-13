@@ -138,12 +138,25 @@ object Xtream {
         // Alguns painéis colocam filmes inteiros dentro do catálogo "ao vivo" (get_live_streams),
         // em categorias com nome de gênero (Drama, Ação, Terror, 4K...) — sem isso, o Filmes
         // fica vazio e os filmes aparecem no Ao vivo. Reclassifica pelo nome da categoria.
+        // Também acontece o inverso: o catálogo de séries (get_series) vem com canais ao vivo
+        // misturados (ex: "A&E FHD", "AMC HD¹") — nome de canal puro, sem título de episódio.
+        // Esses "canais" não têm URL de transmissão própria aqui (só dá pra buscar via
+        // get_series_info), e o canal de verdade já existe na lista de Ao vivo — então em vez de
+        // criar uma entrada "ao vivo" sem link que só travaria o app, essas entradas são removidas.
         return result.map { reclassifyByCategory(it) }
+            .filterNot { it.mediaType == MediaType.SERIES && channelLookingNameRegex.matches(it.name.trim()) }
     }
 
     private val movieGenreGroupRegex = Regex(
         "(?i)\\b(drama|com[ée]dia|a[çc][ãa]o|terror|animac?[ãa]o|document[áa]rio|suspense|romance|" +
             "fic[çc][ãa]o\\s*cient[íi]fica|crime|fantasia|lan[çc]amentos|uhd|legendados?|dublados?)\\b"
+    )
+
+    // Nome "puro de canal": um nome curto seguido só da qualidade (FHD/HD/SD/4K/UHD), às vezes com
+    // um numerozinho sobrescrito pra diferenciar duplicatas (ex: "A&E FHD", "AMC HD¹"). Série de
+    // verdade não tem esse formato — tem título de episódio, temporada, ano etc.
+    private val channelLookingNameRegex = Regex(
+        "(?i)^[\\p{L}0-9&.\\-\\s]{1,24}\\s(4K|FHD|UHD|HD|SD)[¹²³⁴⁵⁶⁷⁸⁹⁰]?$"
     )
 
     /** Filmes vindos do catálogo "ao vivo" (categoria de gênero) viram MOVIE de verdade. */
