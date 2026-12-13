@@ -147,16 +147,17 @@ object Xtream {
             .filterNot { it.mediaType == MediaType.SERIES && channelLookingNameRegex.matches(it.name.trim()) }
     }
 
-    // Nome "puro de canal": um nome curto seguido só da qualidade (FHD/HD/SD/4K/UHD), às vezes com
-    // um numerozinho sobrescrito pra diferenciar duplicatas (ex: "A&E FHD", "AMC HD¹"). Série de
-    // verdade não tem esse formato — tem título de episódio, temporada, ano etc.
-    private val channelLookingNameRegex = Regex(
-        "(?i)^[\\p{L}0-9&.\\-\\s]{1,24}\\s(4K|FHD|UHD|HD|SD)[¹²³⁴⁵⁶⁷⁸⁹⁰]?$"
-    )
-
-    /** Filmes vindos do catálogo "ao vivo" (categoria de gênero) viram MOVIE de verdade. */
+    /**
+     * Filmes vindos do catálogo "ao vivo" (categoria de gênero) viram MOVIE de verdade — mas só
+     * quando o item em si não tem cara de canal (nome "Rede + qualidade", ex: "AMC 4K") e a
+     * categoria não se declara canal (ex: "CANAIS | UHD 4K") — isso sempre fica como canal ao vivo.
+     */
     private fun reclassifyByCategory(ch: Channel): Channel {
-        if (ch.mediaType == MediaType.LIVE && movieGenreGroupRegex.containsMatchIn(ch.groupTitle)) {
+        if (ch.mediaType == MediaType.LIVE &&
+            movieGenreGroupRegex.containsMatchIn(ch.groupTitle) &&
+            !liveChannelCategoryRegex.containsMatchIn(ch.groupTitle) &&
+            !channelLookingNameRegex.matches(ch.name.trim())
+        ) {
             return ch.copy(mediaType = MediaType.MOVIE)
         }
         return ch

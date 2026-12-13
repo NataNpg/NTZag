@@ -122,18 +122,31 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
         isLoading = true
         loadError = null
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    when (source.type) {
-                        SourceType.M3U -> Net.openStream(source.m3uUrl!!).use { resp ->
-                            M3uParser.parse(resp.body?.byteStream() ?: ByteArray(0).inputStream())
+            // Na primeira carga automática (app recém-aberto), a rede da TV às vezes ainda não
+            // subiu — sem isso, um erro passageiro de rede derrubava pra tela de pareamento, o
+            // que parecia "esqueceu minha lista" mesmo com os dados ainda salvos. Tenta mais
+            // algumas vezes com espera antes de desistir, só quando é a carga automática.
+            val maxAttempts = if (isAutoLoad) 4 else 1
+            var result: Result<List<Channel>>
+            var attempt = 0
+            do {
+                result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        when (source.type) {
+                            SourceType.M3U -> Net.openStream(source.m3uUrl!!).use { resp ->
+                                M3uParser.parse(resp.body?.byteStream() ?: ByteArray(0).inputStream())
+                            }
+                            SourceType.XTREAM -> Xtream.fetchChannels(
+                                source.xtreamHost!!, source.xtreamUser!!, source.xtreamPass!!
+                            )
                         }
-                        SourceType.XTREAM -> Xtream.fetchChannels(
-                            source.xtreamHost!!, source.xtreamUser!!, source.xtreamPass!!
-                        )
                     }
                 }
-            }
+                attempt++
+                if (result.isFailure && isAutoLoad && isInvalidUrlError(result.exceptionOrNull()!!).not() && attempt < maxAttempts) {
+                    kotlinx.coroutines.delay(2000L * attempt)
+                }
+            } while (result.isFailure && isAutoLoad && isInvalidUrlError(result.exceptionOrNull()!!).not() && attempt < maxAttempts)
             result.onSuccess {
                 channels = it
                 currentSource = source

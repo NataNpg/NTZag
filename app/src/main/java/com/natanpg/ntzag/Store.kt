@@ -9,14 +9,16 @@ class Store(context: Context) {
     private val prefs = context.getSharedPreferences("ntzag_store", Context.MODE_PRIVATE)
 
     fun savePlaylist(source: PlaylistSource) {
+        // commit() em vez de apply(): grava no disco na hora, sem depender de uma escrita
+        // assíncrona que pode se perder se o app for fechado/matado logo em seguida
+        // (alguns boxes de Android TV matam o app agressivamente ao sair).
         prefs.edit().apply {
             putString("type", source.type.name)
             putString("m3u_url", source.m3uUrl)
             putString("xtream_host", source.xtreamHost)
             putString("xtream_user", source.xtreamUser)
             putString("xtream_pass", source.xtreamPass)
-            apply()
-        }
+        }.commit()
     }
 
     fun loadPlaylist(): PlaylistSource? {
