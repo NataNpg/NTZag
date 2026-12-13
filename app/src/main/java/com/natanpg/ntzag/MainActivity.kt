@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 
@@ -18,6 +19,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val scope = rememberCoroutineScope()
             val appState = remember { AppState(applicationContext, scope) }
+            // Guarda o estado da tela inicial (aba, grupo, título aberto) enquanto o player está na frente.
+            val stateHolder = rememberSaveableStateHolder()
             var localIp by remember { mutableStateOf<String?>(null) }
 
             LaunchedEffect(Unit) {
@@ -49,7 +52,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onManualSubmit = { source -> appState.submitManual(source) }
                 )
-                is Screen.Home -> HomeScreen(
+                is Screen.Home -> stateHolder.SaveableStateProvider("home") { HomeScreen(
                     channels = appState.channels,
                     favorites = appState.favorites,
                     onToggleFavorite = { channel -> appState.toggleFavorite(channel.id) },
@@ -63,12 +66,13 @@ class MainActivity : ComponentActivity() {
                         appState.goTo(Screen.Player(channel))
                     },
                     onLoadSeriesEpisodes = { series, onResult -> appState.loadSeriesEpisodes(series, onResult) },
+                    onLoadDetails = { item, onResult -> appState.loadDetails(item, onResult) },
                     onForgetPlaylist = { appState.forgetPlaylist() },
                     onOpenContact = {
                         previousScreen.value = Screen.Home
                         appState.goTo(Screen.Contact)
                     }
-                )
+                ) }
                 is Screen.Contact -> ContatoTeste(onBack = { appState.goTo(previousScreen.value) })
                 is Screen.Player -> PlayerScreen(
                     channel = screen.channel,

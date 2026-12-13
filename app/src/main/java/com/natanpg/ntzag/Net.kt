@@ -6,9 +6,16 @@ import java.net.NetworkInterface
 import java.util.concurrent.TimeUnit
 
 object Net {
+    /** User-agent de VLC: muitos painéis bloqueiam o padrão do ExoPlayer/OkHttp (mesmo do NTPlay-gree). */
+    const val USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
+
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            val req = chain.request()
+            chain.proceed(if (req.header("User-Agent") == null) req.newBuilder().header("User-Agent", USER_AGENT).build() else req)
+        }
         .build()
 
     /**

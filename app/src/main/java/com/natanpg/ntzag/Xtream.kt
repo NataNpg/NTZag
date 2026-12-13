@@ -50,12 +50,14 @@ object Xtream {
                 var name: String? = null
                 var logo: String? = null
                 var catId: String? = null
+                var added: String? = null
                 readObjectFields(reader) { field ->
                     when (field) {
                         "stream_id" -> streamId = nextStringOrNull(reader)
                         "name" -> name = nextStringOrNull(reader)
                         "stream_icon" -> logo = nextStringOrNull(reader)
                         "category_id" -> catId = nextStringOrNull(reader)
+                        "added" -> added = nextStringOrNull(reader)
                         else -> reader.skipValue()
                     }
                 }
@@ -63,7 +65,7 @@ object Xtream {
                 if (id != null) {
                     val group = liveCategories[catId] ?: "Canais"
                     val streamUrl = "$b/live/$user/$pass/$id.m3u8"
-                    result.add(Channel("live_$id", name ?: "Canal $id", logo?.ifBlank { null }, group, streamUrl, mediaType = MediaType.LIVE))
+                    result.add(Channel("live_$id", name ?: "Canal $id", logo?.ifBlank { null }, group, streamUrl, mediaType = MediaType.LIVE, addedAt = added?.toLongOrNull()))
                 }
             }
         }
@@ -77,6 +79,7 @@ object Xtream {
                 var logo: String? = null
                 var catId: String? = null
                 var ext: String? = null
+                var added: String? = null
                 readObjectFields(reader) { field ->
                     when (field) {
                         "stream_id" -> streamId = nextStringOrNull(reader)
@@ -84,6 +87,7 @@ object Xtream {
                         "stream_icon" -> logo = nextStringOrNull(reader)
                         "category_id" -> catId = nextStringOrNull(reader)
                         "container_extension" -> ext = nextStringOrNull(reader)
+                        "added" -> added = nextStringOrNull(reader)
                         else -> reader.skipValue()
                     }
                 }
@@ -92,7 +96,7 @@ object Xtream {
                     val group = vodCategories[catId] ?: "Filmes"
                     val extension = ext?.ifBlank { "mp4" } ?: "mp4"
                     val streamUrl = "$b/movie/$user/$pass/$id.$extension"
-                    result.add(Channel("vod_$id", name ?: "Filme $id", logo?.ifBlank { null }, group, streamUrl, mediaType = MediaType.MOVIE))
+                    result.add(Channel("vod_$id", name ?: "Filme $id", logo?.ifBlank { null }, group, streamUrl, mediaType = MediaType.MOVIE, addedAt = added?.toLongOrNull()))
                 }
             }
         }
@@ -108,12 +112,14 @@ object Xtream {
                 var name: String? = null
                 var logo: String? = null
                 var catId: String? = null
+                var added: String? = null
                 readObjectFields(reader) { field ->
                     when (field) {
                         "series_id" -> seriesId = nextStringOrNull(reader)
                         "name" -> name = nextStringOrNull(reader)
                         "cover" -> logo = nextStringOrNull(reader)
                         "category_id" -> catId = nextStringOrNull(reader)
+                        "last_modified" -> added = nextStringOrNull(reader)
                         else -> reader.skipValue()
                     }
                 }
@@ -129,6 +135,7 @@ object Xtream {
                             streamUrl = "",
                             mediaType = MediaType.SERIES,
                             seriesId = id,
+                            addedAt = added?.toLongOrNull(),
                         )
                     )
                 }
@@ -240,6 +247,65 @@ object Xtream {
             reader.endArray()
         }
         reader.endObject()
+    }
+
+    /** Sinopse/capa de um filme (get_vod_info). null se o painel não tiver. */
+    fun fetchVodDetails(host: String, user: String, pass: String, vodId: String): MediaDetails? =
+        fetchInfoObject("${base(host)}/player_api.php?username=$user&password=$pass&action=get_vod_info&vod_id=$vodId")
+
+    /** Sinopse/capa de uma série (get_series_info). null se o painel não tiver. */
+    fun fetchSeriesDetails(host: String, user: String, pass: String, seriesId: String): MediaDetails? =
+        fetchInfoObject("${base(host)}/player_api.php?username=$user&password=$pass&action=get_series_info&series_id=$seriesId")
+
+    /** Lê só o objeto "info" da resposta (ignora "episodes", "movie_data" etc.). */
+    private fun fetchInfoObject(url: String): MediaDetails? {
+        var details: MediaDetails? = null
+        runCatching {
+            Net.openStream(url).use { resp ->
+                val body = resp.body ?: return@use
+                JsonReader(InputStreamReader(body.byteStream(), Charsets.UTF_8)).use { reader ->
+                    if (reader.peek() != JsonToken.BEGIN_OBJECT) return@use
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        if (reader.nextName() == "info" && reader.peek() == JsonToken.BEGIN_OBJECT) {
+                            val f = HashMap<String, String>()
+                            readObjectFields(reader) { field ->
+                                when (reader.peek()) {
+                                    JsonToken.STRING, JsonToken.NUMBER -> f[field] = reader.nextString()
+                                    JsonToken.BEGIN_ARRAY -> {
+                                        // backdrop_path vem como lista; pega só o primeiro
+                                        reader.beginArray()
+                                        var first: String? = null
+                                        while (reader.hasNext()) {
+                                            if (first == null && reader.peek() == JsonToken.STRING) first = reader.nextString() else reader.skipValue()
+                                        }
+                                        reader.endArray()
+                                        if (first != null) f[field] = first
+                                    }
+                                    else -> reader.skipValue()
+                                }
+                            }
+                            fun g(vararg keys: String) = keys.firstNotNullOfOrNull { k -> f[k]?.trim()?.takeIf { it.isNotEmpty() && it != "null" } }
+                            details = MediaDetails(
+                                plot = g("plot", "description"),
+                                releaseDate = g("releasedate", "releaseDate", "release_date"),
+                                genre = g("genre"),
+                                rating = g("rating")?.takeIf { it != "0" },
+                                duration = g("duration"),
+                                cast = g("cast", "actors"),
+                                director = g("director"),
+                                cover = g("cover_big", "movie_image", "cover"),
+                                backdrop = g("backdrop_path"),
+                            )
+                        } else {
+                            reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                }
+            }
+        }
+        return details
     }
 
     private fun fetchCategoryMap(base: String, user: String, pass: String, action: String): Map<String, String> {

@@ -231,6 +231,37 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
         }
     }
 
+    private val detailsCache = HashMap<String, MediaDetails?>()
+
+    /**
+     * Busca sinopse/capa de um filme ou série sob demanda. Funciona com Xtream e também com
+     * listas M3U geradas por painel (usuário/senha vêm no próprio endereço do vídeo).
+     * Chama [onResult] com null quando o painel não tem essa informação.
+     */
+    fun loadDetails(item: Channel, onResult: (MediaDetails?) -> Unit) {
+        if (detailsCache.containsKey(item.id)) { onResult(detailsCache[item.id]); return }
+        val source = currentSource
+        scope.launch {
+            val details = withContext(Dispatchers.IO) {
+                runCatching {
+                    val xtream = source?.takeIf { it.type == SourceType.XTREAM }
+                    when {
+                        xtream != null && item.mediaType == MediaType.MOVIE && item.id.startsWith("vod_") ->
+                            Xtream.fetchVodDetails(xtream.xtreamHost!!, xtream.xtreamUser!!, xtream.xtreamPass!!, item.id.removePrefix("vod_"))
+                        xtream != null && item.mediaType == MediaType.SERIES && item.seriesId != null ->
+                            Xtream.fetchSeriesDetails(xtream.xtreamHost!!, xtream.xtreamUser!!, xtream.xtreamPass!!, item.seriesId)
+                        item.mediaType == MediaType.MOVIE -> parseXtreamUrl(item.streamUrl)
+                            ?.takeIf { it.kind == "movie" }
+                            ?.let { Xtream.fetchVodDetails(it.host, it.user, it.pass, it.id) }
+                        else -> null
+                    }
+                }.getOrNull()
+            }
+            detailsCache[item.id] = details
+            onResult(details)
+        }
+    }
+
     fun forgetPlaylist() {
         store.clear()
         channels = emptyList()
