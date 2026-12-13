@@ -38,11 +38,29 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
     var favorites by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    var profiles by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    var activeProfile by mutableStateOf("Perfil 1")
+        private set
+
+    /** Validade da conta no painel (Xtream) — null se não tiver essa informação (ex: lista M3U). */
+    var accountValidity by mutableStateOf<String?>(null)
+        private set
+
     /** Lista em uso no momento — guardada pra poder buscar episódios de série sob demanda. */
     private var currentSource: PlaylistSource? = null
 
     fun start() {
-        favorites = store.getFavorites()
+        var loadedProfiles = store.getProfiles()
+        if (loadedProfiles.isEmpty()) {
+            loadedProfiles = listOf("Perfil 1")
+            store.saveProfiles(loadedProfiles)
+        }
+        profiles = loadedProfiles
+        activeProfile = store.getActiveProfile()?.takeIf { it in loadedProfiles } ?: loadedProfiles.first()
+        favorites = store.getFavorites(activeProfile)
+
         val saved = store.loadPlaylist()
         if (saved != null) {
             loadPlaylist(saved, isAutoLoad = true)
@@ -53,7 +71,26 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
 
     fun toggleFavorite(channelId: String) {
         favorites = if (channelId in favorites) favorites - channelId else favorites + channelId
-        store.saveFavorites(favorites)
+        store.saveFavorites(activeProfile, favorites)
+    }
+
+    /** Troca de perfil ativo — cada perfil tem seus próprios favoritos. */
+    fun switchProfile(name: String) {
+        if (name == activeProfile) return
+        activeProfile = name
+        store.setActiveProfile(name)
+        favorites = store.getFavorites(name)
+    }
+
+    /** Cria um novo perfil (se já não existir um com esse nome) e troca pra ele. */
+    fun addProfile(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        if (trimmed !in profiles) {
+            profiles = profiles + trimmed
+            store.saveProfiles(profiles)
+        }
+        switchProfile(trimmed)
     }
 
     fun startPairingServer() {
@@ -102,6 +139,17 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
                 currentSource = source
                 isLoading = false
                 screen = Screen.Home
+                accountValidity = null
+                if (source.type == SourceType.XTREAM) {
+                    scope.launch {
+                        val validity = withContext(Dispatchers.IO) {
+                            runCatching {
+                                Xtream.fetchAccountValidity(source.xtreamHost!!, source.xtreamUser!!, source.xtreamPass!!)
+                            }.getOrNull()
+                        }
+                        accountValidity = validity
+                    }
+                }
             }.onFailure {
                 isLoading = false
                 val tried = when (source.type) {

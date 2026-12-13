@@ -31,16 +31,42 @@ class Store(context: Context) {
         )
     }
 
+    /** Apaga só a lista (M3U/Xtream) salva — mantém perfis e favoritos, que são de outra natureza. */
     fun clear() {
-        prefs.edit().clear().apply()
+        prefs.edit().apply {
+            remove("type")
+            remove("m3u_url")
+            remove("xtream_host")
+            remove("xtream_user")
+            remove("xtream_pass")
+            apply()
+        }
     }
 
-    /** Favoritos: guarda só os ids dos canais marcados. */
-    fun getFavorites(): Set<String> {
-        return prefs.getStringSet("favorites", emptySet()) ?: emptySet()
+    /** Favoritos: guarda só os ids dos canais marcados — agora um conjunto por perfil. */
+    fun getFavorites(profile: String): Set<String> {
+        return prefs.getStringSet("favorites_$profile", emptySet()) ?: emptySet()
     }
 
-    fun saveFavorites(ids: Set<String>) {
-        prefs.edit().putStringSet("favorites", ids).apply()
+    fun saveFavorites(profile: String, ids: Set<String>) {
+        prefs.edit().putStringSet("favorites_$profile", ids).apply()
+    }
+
+    private val profileSeparator = "\u0001"
+
+    /** Lista de perfis criados nesta TV (cada um com seus próprios favoritos). */
+    fun getProfiles(): List<String> {
+        val raw = prefs.getString("profiles", null) ?: return emptyList()
+        return raw.split(profileSeparator).filter { it.isNotBlank() }
+    }
+
+    fun saveProfiles(names: List<String>) {
+        prefs.edit().putString("profiles", names.joinToString(profileSeparator)).apply()
+    }
+
+    fun getActiveProfile(): String? = prefs.getString("active_profile", null)
+
+    fun setActiveProfile(name: String) {
+        prefs.edit().putString("active_profile", name).apply()
     }
 }

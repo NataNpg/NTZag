@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -263,6 +265,11 @@ fun HomeScreen(
     channels: List<Channel>,
     favorites: Set<String>,
     onToggleFavorite: (Channel) -> Unit,
+    profiles: List<String>,
+    activeProfile: String,
+    onSwitchProfile: (String) -> Unit,
+    onAddProfile: (String) -> Unit,
+    accountValidity: String?,
     onPlay: (Channel) -> Unit,
     onLoadSeriesEpisodes: (Channel, (List<Channel>) -> Unit) -> Unit,
     onForgetPlaylist: () -> Unit,
@@ -356,6 +363,11 @@ fun HomeScreen(
             searchQuery = searchQuery,
             onSearchChange = { searchQuery = it },
             now = now,
+            profiles = profiles,
+            activeProfile = activeProfile,
+            onSwitchProfile = onSwitchProfile,
+            onAddProfile = onAddProfile,
+            accountValidity = accountValidity,
             onOpenSettings = { showSettings = true },
         )
 
@@ -451,6 +463,11 @@ private fun TopBar(
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     now: String,
+    profiles: List<String>,
+    activeProfile: String,
+    onSwitchProfile: (String) -> Unit,
+    onAddProfile: (String) -> Unit,
+    accountValidity: String?,
     onOpenSettings: () -> Unit,
 ) {
     Row(
@@ -499,6 +516,18 @@ private fun TopBar(
             modifier = Modifier.weight(1f).height(48.dp),
         )
 
+        Spacer(Modifier.width(10.dp))
+        ProfileMenu(profiles = profiles, activeProfile = activeProfile, onSwitchProfile = onSwitchProfile, onAddProfile = onAddProfile)
+
+        if (accountValidity != null) {
+            Spacer(Modifier.width(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Schedule, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Validade: $accountValidity", color = TextSecondary, fontSize = 12.sp)
+            }
+        }
+
         Spacer(Modifier.width(12.dp))
         Icon(
             imageVector = Icons.Filled.Settings,
@@ -508,6 +537,70 @@ private fun TopBar(
         )
         Spacer(Modifier.width(14.dp))
         Text(now, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+/** Ícone de conta: mostra o perfil ativo e deixa trocar ou criar um novo. */
+@Composable
+private fun ProfileMenu(
+    profiles: List<String>,
+    activeProfile: String,
+    onSwitchProfile: (String) -> Unit,
+    onAddProfile: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var showAddDialog by remember { mutableStateOf(false) }
+
+    Box {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(CardBg)
+                .clickable { expanded = true }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Person, contentDescription = "Perfil", tint = Accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(activeProfile, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            profiles.forEach { name ->
+                DropdownMenuItem(
+                    text = { Text(name, fontWeight = if (name == activeProfile) FontWeight.Medium else FontWeight.Normal) },
+                    onClick = { onSwitchProfile(name); expanded = false },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("+ Novo perfil", color = Accent) },
+                onClick = { expanded = false; showAddDialog = true },
+            )
+        }
+    }
+
+    if (showAddDialog) {
+        var newName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (newName.isNotBlank()) onAddProfile(newName)
+                    showAddDialog = false
+                }) { Text("Criar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false }) { Text("Cancelar") }
+            },
+            title = { Text("Novo perfil") },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    placeholder = { Text("Nome do perfil") },
+                    singleLine = true,
+                )
+            },
+        )
     }
 }
 

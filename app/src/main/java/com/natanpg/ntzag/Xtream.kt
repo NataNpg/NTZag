@@ -3,6 +3,9 @@ package com.natanpg.ntzag
 import android.util.JsonReader
 import android.util.JsonToken
 import java.io.InputStreamReader
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Cliente simples para o protocolo Xtream Codes (painéis de IPTV).
@@ -260,5 +263,37 @@ object Xtream {
             onField(field)
         }
         reader.endObject()
+    }
+
+    /**
+     * Busca a validade da conta no painel (campo exp_date do player_api.php base).
+     * Retorna null se o painel não mandar essa informação (alguns não mandam).
+     */
+    fun fetchAccountValidity(host: String, user: String, pass: String): String? {
+        val b = base(host)
+        var expDate: String? = null
+        runCatching {
+            val url = "$b/player_api.php?username=$user&password=$pass"
+            Net.openStream(url).use { resp ->
+                val body = resp.body ?: return@use
+                JsonReader(InputStreamReader(body.byteStream(), Charsets.UTF_8)).use { reader ->
+                    if (reader.peek() != JsonToken.BEGIN_OBJECT) return@use
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        if (reader.nextName() == "user_info") {
+                            readObjectFields(reader) { field ->
+                                if (field == "exp_date") expDate = nextStringOrNull(reader) else reader.skipValue()
+                            }
+                        } else {
+                            reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                }
+            }
+        }
+        val seconds = expDate?.toLongOrNull() ?: return null
+        if (seconds <= 0) return "Ilimitada"
+        return SimpleDateFormat("dd/MM/yyyy", Locale("pt", "BR")).format(Date(seconds * 1000))
     }
 }

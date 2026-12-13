@@ -53,6 +53,11 @@ class MainActivity : ComponentActivity() {
                     channels = appState.channels,
                     favorites = appState.favorites,
                     onToggleFavorite = { channel -> appState.toggleFavorite(channel.id) },
+                    profiles = appState.profiles,
+                    activeProfile = appState.activeProfile,
+                    onSwitchProfile = { name -> appState.switchProfile(name) },
+                    onAddProfile = { name -> appState.addProfile(name) },
+                    accountValidity = appState.accountValidity,
                     onPlay = { channel ->
                         previousScreen.value = Screen.Home
                         appState.goTo(Screen.Player(channel))
