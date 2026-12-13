@@ -4,6 +4,16 @@ package com.natanpg.ntzag
 enum class MediaType { LIVE, MOVIE, SERIES }
 
 /**
+ * Nome de categoria que indica filme/VOD mesmo sem a palavra "filme" no grupo — muitos
+ * painéis (M3U e Xtream) organizam filmes por gênero (Drama, Ação, Terror, UHD|4K...) em
+ * vez de marcar explicitamente como "Filmes". Usado tanto pelo parser M3U quanto pelo Xtream.
+ */
+internal val movieGenreGroupRegex = Regex(
+    "(?i)\\b(drama|com[ée]dia|a[çc][ãa]o|terror|animac?[ãa]o|document[áa]rio|suspense|romance|" +
+        "fic[çc][ãa]o\\s*cient[íi]fica|crime|fantasia|lan[çc]amentos|uhd|legendados?|dublados?)\\b"
+)
+
+/**
  * Modelo de um item reproduzível (canal ao vivo, filme ou episódio), ou — quando
  * [mediaType] é [MediaType.SERIES] e [streamUrl] está vazio — uma "capa" de série
  * que ainda não tem os episódios carregados (precisa abrir pra buscar).
@@ -95,6 +105,7 @@ object M3uParser {
         return when {
             Regex("(?i)s[ée]rie|series").containsMatchIn(groupTitle) -> MediaType.SERIES
             Regex("(?i)filme|movie|v[oó]d").containsMatchIn(groupTitle) -> MediaType.MOVIE
+            movieGenreGroupRegex.containsMatchIn(groupTitle) -> MediaType.MOVIE
             seasonEpisodeRegex.containsMatchIn(name) || seasonEpisodeAltRegex.containsMatchIn(name) -> MediaType.SERIES
             else -> MediaType.LIVE
         }

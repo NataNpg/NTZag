@@ -147,11 +147,6 @@ object Xtream {
             .filterNot { it.mediaType == MediaType.SERIES && channelLookingNameRegex.matches(it.name.trim()) }
     }
 
-    private val movieGenreGroupRegex = Regex(
-        "(?i)\\b(drama|com[ée]dia|a[çc][ãa]o|terror|animac?[ãa]o|document[áa]rio|suspense|romance|" +
-            "fic[çc][ãa]o\\s*cient[íi]fica|crime|fantasia|lan[çc]amentos|uhd|legendados?|dublados?)\\b"
-    )
-
     // Nome "puro de canal": um nome curto seguido só da qualidade (FHD/HD/SD/4K/UHD), às vezes com
     // um numerozinho sobrescrito pra diferenciar duplicatas (ex: "A&E FHD", "AMC HD¹"). Série de
     // verdade não tem esse formato — tem título de episódio, temporada, ano etc.
