@@ -60,7 +60,7 @@ object Xtream {
                 if (id != null) {
                     val group = liveCategories[catId] ?: "Canais"
                     val streamUrl = "$b/live/$user/$pass/$id.m3u8"
-                    result.add(Channel("live_$id", name ?: "Canal $id", logo?.ifBlank { null }, group, streamUrl))
+                    result.add(Channel("live_$id", name ?: "Canal $id", logo?.ifBlank { null }, group, streamUrl, mediaType = MediaType.LIVE))
                 }
             }
         }
@@ -89,12 +89,129 @@ object Xtream {
                     val group = vodCategories[catId] ?: "Filmes"
                     val extension = ext?.ifBlank { "mp4" } ?: "mp4"
                     val streamUrl = "$b/movie/$user/$pass/$id.$extension"
-                    result.add(Channel("vod_$id", name ?: "Filme $id", logo?.ifBlank { null }, group, streamUrl))
+                    result.add(Channel("vod_$id", name ?: "Filme $id", logo?.ifBlank { null }, group, streamUrl, mediaType = MediaType.MOVIE))
+                }
+            }
+        }
+
+        // Séries: busca só a lista (capa + nome), sem os episódios — isso evita
+        // fazer uma chamada de rede por série (painéis grandes têm milhares).
+        // Os episódios de cada série só são buscados quando o usuário abre ela.
+        runCatching {
+            val seriesCategories = fetchCategoryMap(b, user, pass, "get_series_categories")
+            val url = "$b/player_api.php?username=$user&password=$pass&action=get_series"
+            streamItems(url) { reader ->
+                var seriesId: String? = null
+                var name: String? = null
+                var logo: String? = null
+                var catId: String? = null
+                readObjectFields(reader) { field ->
+                    when (field) {
+                        "series_id" -> seriesId = nextStringOrNull(reader)
+                        "name" -> name = nextStringOrNull(reader)
+                        "cover" -> logo = nextStringOrNull(reader)
+                        "category_id" -> catId = nextStringOrNull(reader)
+                        else -> reader.skipValue()
+                    }
+                }
+                val id = seriesId
+                if (id != null) {
+                    val group = seriesCategories[catId] ?: "Séries"
+                    result.add(
+                        Channel(
+                            id = "series_$id",
+                            name = name ?: "Série $id",
+                            logoUrl = logo?.ifBlank { null },
+                            groupTitle = group,
+                            streamUrl = "",
+                            mediaType = MediaType.SERIES,
+                            seriesId = id,
+                        )
+                    )
                 }
             }
         }
 
         return result
+    }
+
+    /** Busca os episódios (por temporada) de uma série específica — chamado só quando o usuário abre a série. */
+    fun fetchSeriesEpisodes(host: String, user: String, pass: String, seriesId: String): List<Channel> {
+        val b = base(host)
+        val result = mutableListOf<Channel>()
+        runCatching {
+            val url = "$b/player_api.php?username=$user&password=$pass&action=get_series_info&series_id=$seriesId"
+            Net.openStream(url).use { resp ->
+                val body = resp.body ?: return@use
+                JsonReader(InputStreamReader(body.byteStream(), Charsets.UTF_8)).use { reader ->
+                    if (reader.peek() != JsonToken.BEGIN_OBJECT) return@use
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "episodes" -> readEpisodesBySeason(reader, b, user, pass, result)
+                            else -> reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                }
+            }
+        }
+        return result
+    }
+
+    private fun readEpisodesBySeason(reader: JsonReader, base: String, user: String, pass: String, out: MutableList<Channel>) {
+        if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+            reader.skipValue()
+            return
+        }
+        reader.beginObject()
+        while (reader.hasNext()) {
+            val seasonName = reader.nextName()
+            val seasonNumber = seasonName.toIntOrNull()
+            if (reader.peek() != JsonToken.BEGIN_ARRAY) {
+                reader.skipValue()
+                continue
+            }
+            reader.beginArray()
+            while (reader.hasNext()) {
+                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                    reader.skipValue()
+                    continue
+                }
+                var episodeId: String? = null
+                var title: String? = null
+                var episodeNum: String? = null
+                var ext: String? = null
+                readObjectFields(reader) { field ->
+                    when (field) {
+                        "id" -> episodeId = nextStringOrNull(reader)
+                        "title" -> title = nextStringOrNull(reader)
+                        "episode_num" -> episodeNum = nextStringOrNull(reader)
+                        "container_extension" -> ext = nextStringOrNull(reader)
+                        else -> reader.skipValue()
+                    }
+                }
+                val id = episodeId
+                if (id != null) {
+                    val extension = ext?.ifBlank { "mp4" } ?: "mp4"
+                    val streamUrl = "$base/series/$user/$pass/$id.$extension"
+                    val epLabel = episodeNum?.let { "E$it" } ?: ""
+                    val name = listOfNotNull(epLabel.ifBlank { null }, title).joinToString(" - ").ifBlank { "Episódio $id" }
+                    out.add(
+                        Channel(
+                            id = "series_ep_$id",
+                            name = name,
+                            logoUrl = null,
+                            groupTitle = if (seasonNumber != null) "Temporada $seasonNumber" else seasonName,
+                            streamUrl = streamUrl,
+                            mediaType = MediaType.SERIES,
+                        )
+                    )
+                }
+            }
+            reader.endArray()
+        }
+        reader.endObject()
     }
 
     private fun fetchCategoryMap(base: String, user: String, pass: String, action: String): Map<String, String> {

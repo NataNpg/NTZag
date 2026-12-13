@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
                         previousScreen.value = Screen.Home
                         appState.goTo(Screen.Player(channel))
                     },
+                    onLoadSeriesEpisodes = { series, onResult -> appState.loadSeriesEpisodes(series, onResult) },
                     onForgetPlaylist = { appState.forgetPlaylist() },
                     onOpenContact = {
                         previousScreen.value = Screen.Home

@@ -246,13 +246,17 @@ private fun ManualEntryForm(onSubmit: (PlaylistSource) -> Unit) {
     }
 }
 
-private val mainTabs = listOf("Ao vivo", "Filmes/Séries", "Favoritos")
+private val mainTabs = listOf("Início", "Ao vivo", "Filmes", "Séries", "Favoritos")
 
 private fun currentTimeText(): String = SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date())
+
+private fun seasonSortKey(groupTitle: String): Int =
+    Regex("\\d+").find(groupTitle)?.value?.toIntOrNull() ?: Int.MAX_VALUE
 
 /**
  * Tela inicial: barra superior com abas/busca/relógio, menu de grupos à esquerda,
  * lista de canais no meio e um painel de prévia (com botão Assistir) à direita.
+ * Em "Séries", abrir uma série troca a lista pelos episódios dela, agrupados por temporada.
  */
 @Composable
 fun HomeScreen(
@@ -260,35 +264,72 @@ fun HomeScreen(
     favorites: Set<String>,
     onToggleFavorite: (Channel) -> Unit,
     onPlay: (Channel) -> Unit,
+    onLoadSeriesEpisodes: (Channel, (List<Channel>) -> Unit) -> Unit,
     onForgetPlaylist: () -> Unit,
     onOpenContact: () -> Unit,
 ) {
-    var selectedMainTab by remember { mutableStateOf(0) } // 0 Ao vivo, 1 Filmes/Séries, 2 Favoritos
+    var selectedMainTab by remember { mutableStateOf(0) } // 0 Início, 1 Ao vivo, 2 Filmes, 3 Séries, 4 Favoritos
     var showSettings by remember { mutableStateOf(false) }
     var selectedGroup by remember { mutableStateOf<String?>(null) } // null = "Todos"
     var searchQuery by remember { mutableStateOf("") }
     var selectedChannel by remember { mutableStateOf<Channel?>(null) }
+    var openSeries by remember { mutableStateOf<Channel?>(null) }
+    var seriesEpisodes by remember { mutableStateOf<List<Channel>>(emptyList()) }
+    var loadingEpisodes by remember { mutableStateOf(false) }
 
-    val liveChannels = remember(channels) { channels.filter { it.id.startsWith("live_") || it.id.startsWith("m3u_") } }
-    val vodChannels = remember(channels) { channels.filter { it.id.startsWith("vod_") } }
+    val liveChannels = remember(channels) { channels.filter { it.mediaType == MediaType.LIVE } }
+    val movieChannels = remember(channels) { channels.filter { it.mediaType == MediaType.MOVIE } }
+    val seriesChannels = remember(channels) { channels.filter { it.mediaType == MediaType.SERIES } }
+
+    val destaques = remember(liveChannels, movieChannels, seriesChannels) {
+        liveChannels.take(12).map { it.copy(groupTitle = "Em destaque: Ao vivo") } +
+            movieChannels.take(12).map { it.copy(groupTitle = "Em destaque: Filmes") } +
+            seriesChannels.take(12).map { it.copy(groupTitle = "Em destaque: Séries") }
+    }
 
     val baseList = when (selectedMainTab) {
-        1 -> vodChannels
-        2 -> channels.filter { it.id in favorites }
-        else -> liveChannels
+        1 -> liveChannels
+        2 -> movieChannels
+        3 -> seriesChannels
+        4 -> channels.filter { it.id in favorites }
+        else -> destaques
     }
 
     LaunchedEffect(selectedMainTab) {
         selectedGroup = null
         searchQuery = ""
+        openSeries = null
     }
 
-    val groups = remember(baseList) {
-        baseList.groupingBy { it.groupTitle }.eachCount().toList().sortedByDescending { it.second }
+    LaunchedEffect(openSeries) {
+        val series = openSeries
+        when {
+            series == null -> seriesEpisodes = emptyList()
+            series.embeddedEpisodes != null -> {
+                seriesEpisodes = series.embeddedEpisodes
+                loadingEpisodes = false
+            }
+            series.seriesId != null -> {
+                loadingEpisodes = true
+                seriesEpisodes = emptyList()
+                onLoadSeriesEpisodes(series) { episodes ->
+                    seriesEpisodes = episodes
+                    loadingEpisodes = false
+                }
+            }
+            else -> seriesEpisodes = emptyList()
+        }
     }
 
-    val filtered = remember(baseList, selectedGroup, searchQuery) {
-        baseList.filter { ch ->
+    val effectiveList = if (openSeries != null) seriesEpisodes else baseList
+
+    val groups = remember(effectiveList, openSeries) {
+        val counts = effectiveList.groupingBy { it.groupTitle }.eachCount().toList()
+        if (openSeries != null) counts.sortedBy { seasonSortKey(it.first) } else counts.sortedByDescending { it.second }
+    }
+
+    val filtered = remember(effectiveList, selectedGroup, searchQuery) {
+        effectiveList.filter { ch ->
             (selectedGroup == null || ch.groupTitle == selectedGroup) &&
                 (searchQuery.isBlank() || ch.name.contains(searchQuery, ignoreCase = true))
         }
@@ -327,47 +368,77 @@ fun HomeScreen(
                 SettingsPanel(onForgetPlaylist = onForgetPlaylist, onOpenContact = onOpenContact)
             }
         } else {
-            Row(modifier = Modifier.fillMaxSize()) {
-                GroupSidebar(
-                    groups = groups,
-                    totalCount = baseList.size,
-                    selectedGroup = selectedGroup,
-                    onSelectGroup = { selectedGroup = it },
-                )
-
-                Box(
-                    modifier = Modifier
-                        .width(260.dp)
-                        .fillMaxHeight()
-                        .background(Color(0xFF0E1726))
-                ) {
-                    if (filtered.isEmpty()) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Nada por aqui ainda.", color = TextSecondary, fontSize = 13.sp)
-                        }
-                    } else {
-                        LazyColumn {
-                            itemsIndexed(filtered, key = { _, ch -> ch.id }) { index, channel ->
-                                ChannelRow(
-                                    index = index + 1,
-                                    channel = channel,
-                                    selected = channel.id == selectedChannel?.id,
-                                    isFavorite = channel.id in favorites,
-                                    onClick = { selectedChannel = channel },
-                                    onToggleFavorite = { onToggleFavorite(channel) },
-                                )
-                            }
-                        }
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (openSeries != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0E1726))
+                            .clickable { openSeries = null }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("← Séries", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.width(10.dp))
+                        Text(openSeries?.name ?: "", color = Color.White, fontSize = 13.sp, maxLines = 1)
                     }
                 }
 
-                PreviewPanel(
-                    channel = selectedChannel,
-                    isFavorite = selectedChannel?.id in favorites,
-                    onPlay = { selectedChannel?.let(onPlay) },
-                    onToggleFavorite = { selectedChannel?.let(onToggleFavorite) },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
+                Row(modifier = Modifier.fillMaxSize()) {
+                    GroupSidebar(
+                        headerLabel = if (openSeries != null) "TEMPORADAS" else "GRUPOS",
+                        allLabel = if (openSeries != null) "Todas" else "Todos",
+                        groups = groups,
+                        totalCount = effectiveList.size,
+                        selectedGroup = selectedGroup,
+                        onSelectGroup = { selectedGroup = it },
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .width(260.dp)
+                            .fillMaxHeight()
+                            .background(Color(0xFF0E1726))
+                    ) {
+                        when {
+                            loadingEpisodes -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = Accent)
+                            }
+                            filtered.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Nada por aqui ainda.", color = TextSecondary, fontSize = 13.sp)
+                            }
+                            else -> LazyColumn {
+                                itemsIndexed(filtered, key = { _, ch -> ch.id }) { index, channel ->
+                                    ChannelRow(
+                                        index = index + 1,
+                                        channel = channel,
+                                        selected = channel.id == selectedChannel?.id,
+                                        isFavorite = channel.id in favorites,
+                                        onClick = { selectedChannel = channel },
+                                        onToggleFavorite = { onToggleFavorite(channel) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val previewChannel = selectedChannel
+                    val isSeriesContainer = previewChannel != null &&
+                        previewChannel.mediaType == MediaType.SERIES &&
+                        previewChannel.streamUrl.isBlank()
+
+                    PreviewPanel(
+                        channel = previewChannel,
+                        isFavorite = previewChannel?.id in favorites,
+                        actionLabel = if (isSeriesContainer) "Ver episódios" else "Assistir",
+                        onAction = {
+                            val ch = previewChannel ?: return@PreviewPanel
+                            if (isSeriesContainer) openSeries = ch else onPlay(ch)
+                        },
+                        onToggleFavorite = { previewChannel?.let(onToggleFavorite) },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
             }
         }
     }
@@ -442,6 +513,8 @@ private fun TopBar(
 
 @Composable
 private fun GroupSidebar(
+    headerLabel: String,
+    allLabel: String,
     groups: List<Pair<String, Int>>,
     totalCount: Int,
     selectedGroup: String?,
@@ -456,13 +529,13 @@ private fun GroupSidebar(
     ) {
         item {
             Text(
-                "CANAIS",
+                headerLabel,
                 color = TextSecondary,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(bottom = 8.dp, start = 4.dp),
             )
-            GroupRow("Todos", totalCount, selectedGroup == null) { onSelectGroup(null) }
+            GroupRow(allLabel, totalCount, selectedGroup == null) { onSelectGroup(null) }
         }
         items(groups, key = { it.first }) { (name, count) ->
             GroupRow(name, count, selectedGroup == name) { onSelectGroup(name) }
@@ -495,6 +568,7 @@ private fun ChannelRow(
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
+    val isSeriesContainer = channel.mediaType == MediaType.SERIES && channel.streamUrl.isBlank()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -504,7 +578,7 @@ private fun ChannelRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            index.toString().padStart(3, '0'),
+            if (isSeriesContainer) "▸" else index.toString().padStart(3, '0'),
             color = if (selected) Accent else TextSecondary,
             fontSize = 10.sp,
             modifier = Modifier.width(26.dp),
@@ -536,7 +610,8 @@ private fun ChannelRow(
 private fun PreviewPanel(
     channel: Channel?,
     isFavorite: Boolean,
-    onPlay: () -> Unit,
+    actionLabel: String,
+    onAction: () -> Unit,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -573,8 +648,8 @@ private fun PreviewPanel(
         }
         Text(channel.groupTitle, color = TextSecondary, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onPlay, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-            Text("Assistir", color = BgNavy, fontWeight = FontWeight.Medium)
+        Button(onClick = onAction, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Text(actionLabel, color = BgNavy, fontWeight = FontWeight.Medium)
         }
     }
 }

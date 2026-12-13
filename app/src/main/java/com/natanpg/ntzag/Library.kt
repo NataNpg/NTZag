@@ -1,7 +1,12 @@
 package com.natanpg.ntzag
 
+/** Tipo de conteúdo de um item: canal ao vivo, filme (VOD) ou série. */
+enum class MediaType { LIVE, MOVIE, SERIES }
+
 /**
- * Modelo de um item reproduzível (canal ao vivo, filme ou episódio).
+ * Modelo de um item reproduzível (canal ao vivo, filme ou episódio), ou — quando
+ * [mediaType] é [MediaType.SERIES] e [streamUrl] está vazio — uma "capa" de série
+ * que ainda não tem os episódios carregados (precisa abrir pra buscar).
  */
 data class Channel(
     val id: String,
@@ -9,6 +14,11 @@ data class Channel(
     val logoUrl: String?,
     val groupTitle: String,
     val streamUrl: String,
+    val mediaType: MediaType = MediaType.LIVE,
+    /** Id da série no painel Xtream, usado pra buscar os episódios sob demanda. */
+    val seriesId: String? = null,
+    /** Pra séries vindas de lista M3U: os episódios já vêm prontos (sem precisar buscar depois). */
+    val embeddedEpisodes: List<Channel>? = null,
 )
 
 enum class SourceType { M3U, XTREAM }
@@ -33,18 +43,23 @@ object M3uParser {
     private val tvgLogoRegex = Regex("tvg-logo=\"([^\"]*)\"")
     private val groupTitleRegex = Regex("group-title=\"([^\"]*)\"")
 
+    // Padrão "S01E02" (com ou sem espaço/separador) pra achar temporada/episódio no nome.
+    private val seasonEpisodeRegex = Regex("(?i)\\bS(\\d{1,2})\\s*[\\. ]?E(\\d{1,3})\\b")
+    // Padrão alternativo "1x02".
+    private val seasonEpisodeAltRegex = Regex("\\b(\\d{1,2})x(\\d{1,3})\\b")
+
     fun parse(content: String): List<Channel> = parse(content.byteInputStream())
 
     fun parse(input: java.io.InputStream): List<Channel> {
-        val result = mutableListOf<Channel>()
+        val raw = mutableListOf<Channel>()
         var counter = 0
         var pendingName: String? = null
         var pendingLogo: String? = null
         var pendingGroup: String? = null
 
         input.bufferedReader(Charsets.UTF_8).useLines { lines ->
-            for (raw in lines) {
-                val line = raw.trim()
+            for (line0 in lines) {
+                val line = line0.trim()
                 if (line.isEmpty()) continue
                 if (line.startsWith("#EXTINF", ignoreCase = true)) {
                     val info = line.substringAfter(":", "")
@@ -54,13 +69,15 @@ object M3uParser {
                 } else if (!line.startsWith("#")) {
                     if (pendingName != null) {
                         counter++
-                        result.add(
+                        val group = pendingGroup ?: "Geral"
+                        raw.add(
                             Channel(
                                 id = "m3u_$counter",
                                 name = pendingName ?: "Sem nome",
                                 logoUrl = pendingLogo,
-                                groupTitle = pendingGroup ?: "Geral",
+                                groupTitle = group,
                                 streamUrl = line,
+                                mediaType = classify(group, pendingName ?: ""),
                             )
                         )
                         pendingName = null
@@ -70,6 +87,60 @@ object M3uParser {
                 }
             }
         }
-        return result
+        return groupSeries(raw)
     }
+
+    /** Classifica pelo nome do grupo (group-title) — é o único sinal que a lista M3U dá. */
+    private fun classify(groupTitle: String, name: String): MediaType {
+        return when {
+            Regex("(?i)s[ée]rie|series").containsMatchIn(groupTitle) -> MediaType.SERIES
+            Regex("(?i)filme|movie|v[oó]d").containsMatchIn(groupTitle) -> MediaType.MOVIE
+            seasonEpisodeRegex.containsMatchIn(name) || seasonEpisodeAltRegex.containsMatchIn(name) -> MediaType.SERIES
+            else -> MediaType.LIVE
+        }
+    }
+
+    /** Junta episódios da mesma série (pelo nome, tirando o "SxxEyy") numa única entrada com os episódios dentro. */
+    private fun groupSeries(items: List<Channel>): List<Channel> {
+        val notSeries = items.filter { it.mediaType != MediaType.SERIES }
+        val seriesItems = items.filter { it.mediaType == MediaType.SERIES }
+
+        val bySeriesName = LinkedHashMap<String, MutableList<Channel>>()
+        for (ch in seriesItems) {
+            val baseName = (seasonEpisodeRegex.replace(ch.name, "") .ifEmpty { ch.name })
+                .let { seasonEpisodeAltRegex.replace(it, "") }
+                .trim(' ', '-', '–', ':')
+                .ifBlank { ch.name }
+            bySeriesName.getOrPut(baseName) { mutableListOf() }.add(ch)
+        }
+
+        val seriesContainers = bySeriesName.map { (seriesName, episodes) ->
+            val sorted = episodes.sortedWith(compareBy(
+                { seasonOf(it.name) ?: 0 },
+                { episodeOf(it.name) ?: 0 },
+            )).map { ep ->
+                val season = seasonOf(ep.name)
+                ep.copy(groupTitle = if (season != null) "Temporada $season" else ep.groupTitle)
+            }
+            Channel(
+                id = "m3u_series_${seriesName.hashCode()}",
+                name = seriesName,
+                logoUrl = sorted.firstOrNull()?.logoUrl,
+                groupTitle = episodes.first().groupTitle,
+                streamUrl = "",
+                mediaType = MediaType.SERIES,
+                embeddedEpisodes = sorted,
+            )
+        }
+
+        return notSeries + seriesContainers
+    }
+
+    private fun seasonOf(name: String): Int? =
+        seasonEpisodeRegex.find(name)?.groupValues?.get(1)?.toIntOrNull()
+            ?: seasonEpisodeAltRegex.find(name)?.groupValues?.get(1)?.toIntOrNull()
+
+    private fun episodeOf(name: String): Int? =
+        seasonEpisodeRegex.find(name)?.groupValues?.get(2)?.toIntOrNull()
+            ?: seasonEpisodeAltRegex.find(name)?.groupValues?.get(2)?.toIntOrNull()
 }

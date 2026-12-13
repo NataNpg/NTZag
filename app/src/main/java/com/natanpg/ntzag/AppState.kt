@@ -38,6 +38,9 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
     var favorites by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    /** Lista em uso no momento — guardada pra poder buscar episódios de série sob demanda. */
+    private var currentSource: PlaylistSource? = null
+
     fun start() {
         favorites = store.getFavorites()
         val saved = store.loadPlaylist()
@@ -96,6 +99,7 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
             }
             result.onSuccess {
                 channels = it
+                currentSource = source
                 isLoading = false
                 screen = Screen.Home
             }.onFailure {
@@ -145,9 +149,31 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
         }
     }
 
+    /**
+     * Busca os episódios de uma série (painel Xtream) sob demanda, quando o usuário abre ela.
+     * Chama [onResult] na thread principal com a lista de episódios (vazia se der erro).
+     */
+    fun loadSeriesEpisodes(series: Channel, onResult: (List<Channel>) -> Unit) {
+        val source = currentSource
+        val seriesId = series.seriesId
+        if (source?.type != SourceType.XTREAM || seriesId == null) {
+            onResult(emptyList())
+            return
+        }
+        scope.launch {
+            val episodes = withContext(Dispatchers.IO) {
+                runCatching {
+                    Xtream.fetchSeriesEpisodes(source.xtreamHost!!, source.xtreamUser!!, source.xtreamPass!!, seriesId)
+                }.getOrElse { emptyList() }
+            }
+            onResult(episodes)
+        }
+    }
+
     fun forgetPlaylist() {
         store.clear()
         channels = emptyList()
+        currentSource = null
         screen = Screen.Pairing
         startPairingServer()
     }
