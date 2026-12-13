@@ -18,7 +18,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
@@ -708,41 +711,133 @@ private fun PreviewPanel(
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.padding(20.dp)) {
-        if (channel == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Selecione um canal na lista", color = TextSecondary)
-            }
-            return@Column
+    if (channel == null) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("Selecione um item na lista", color = TextSecondary)
         }
+        return
+    }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(180.dp)
-                .background(CardBg, RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (channel.logoUrl != null) {
-                AsyncImage(model = channel.logoUrl, contentDescription = channel.name, modifier = Modifier.size(90.dp))
-            } else {
-                Text(channel.name.take(2).uppercase(), color = Accent, fontSize = 40.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(channel.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-            Icon(
-                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                contentDescription = "Favoritar",
-                tint = if (isFavorite) Accent else TextSecondary,
-                modifier = Modifier.size(22.dp).clickable(onClick = onToggleFavorite),
+    val isVod = channel.mediaType != MediaType.LIVE
+    val typeLabel = when (channel.mediaType) {
+        MediaType.MOVIE -> "FILME"
+        MediaType.SERIES -> "SÉRIE"
+        MediaType.LIVE -> "AO VIVO"
+    }
+
+    Box(modifier = modifier.fillMaxSize().padding(20.dp).clip(RoundedCornerShape(14.dp)).background(CardBg)) {
+        // Fundo: a própria capa, bem apagada, pra dar clima de "página do filme".
+        if (channel.logoUrl != null && isVod) {
+            AsyncImage(
+                model = channel.logoUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().alpha(0.18f),
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.horizontalGradient(listOf(CardBg.copy(alpha = 0.6f), CardBg))
+                )
             )
         }
-        Text(channel.groupTitle, color = TextSecondary, fontSize = 13.sp)
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = onAction, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-            Text(actionLabel, color = BgNavy, fontWeight = FontWeight.Medium)
+
+        if (isVod) {
+            // Filme / série: capa grande em pé (2:3) à esquerda, informações à direita.
+            Row(Modifier.fillMaxSize().padding(24.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .aspectRatio(2f / 3f, matchHeightConstraintsFirst = true)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BgNavy),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (channel.logoUrl != null) {
+                        AsyncImage(
+                            model = channel.logoUrl,
+                            contentDescription = channel.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Text(channel.name.take(2).uppercase(), color = Accent, fontSize = 48.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.width(28.dp))
+                PreviewInfo(channel, typeLabel, isFavorite, actionLabel, onAction, onToggleFavorite, Modifier.weight(1f))
+            }
+        } else {
+            // Canal ao vivo: logo grande numa faixa 16:9 em cima, informações embaixo.
+            Column(Modifier.fillMaxSize().padding(24.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BgNavy),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (channel.logoUrl != null) {
+                        AsyncImage(
+                            model = channel.logoUrl,
+                            contentDescription = channel.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(0.6f),
+                        )
+                    } else {
+                        Text(channel.name.take(2).uppercase(), color = Accent, fontSize = 56.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                PreviewInfo(channel, typeLabel, isFavorite, actionLabel, onAction, onToggleFavorite, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewInfo(
+    channel: Channel,
+    typeLabel: String,
+    isFavorite: Boolean,
+    actionLabel: String,
+    onAction: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(Accent.copy(alpha = 0.18f))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Text(typeLabel, color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(channel.name, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp, maxLines = 3)
+        Spacer(Modifier.height(6.dp))
+        Text(channel.groupTitle, color = TextSecondary, fontSize = 14.sp, maxLines = 1)
+        Spacer(Modifier.height(24.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(
+                onClick = onAction,
+                colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
+            ) {
+                Text(actionLabel, color = BgNavy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+            Spacer(Modifier.width(14.dp))
+            OutlinedButton(onClick = onToggleFavorite, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    contentDescription = null,
+                    tint = if (isFavorite) Accent else Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(if (isFavorite) "Favorito" else "Favoritar", color = Color.White)
+            }
         }
     }
 }

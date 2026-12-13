@@ -10,7 +10,7 @@ enum class MediaType { LIVE, MOVIE, SERIES }
  */
 internal val movieGenreGroupRegex = Regex(
     "(?i)\\b(drama|com[ée]dia|a[çc][ãa]o|terror|animac?[ãa]o|document[áa]rio|suspense|romance|" +
-        "fic[çc][ãa]o\\s*cient[íi]fica|crime|fantasia|lan[çc]amentos|uhd|legendados?|dublados?)\\b"
+        "fic[çc][ãa]o\\s*cient[íi]fica|crime|fantasia|lan[çc]amentos|uhd|legendados?|dublados?|faroeste|guerra|religios[oa]s?|fam[íi]lia|nacionais|reels|shorts|infantil|aventura|musicais?|biografia)\\b"
 )
 
 /** Categoria que já se declara canal ao vivo (ex: "CANAIS | UHD 4K") — nunca reclassifica como filme/série,
@@ -21,7 +21,7 @@ internal val liveChannelCategoryRegex = Regex("(?i)\\bcanais?\\b")
  * numerozinho sobrescrito pra diferenciar duplicatas (ex: "A&E FHD", "AMC HD¹", "ESPN 1 4K"). Filme ou
  * série de verdade tem mais que isso no nome (título, ano, episódio) — isso é sempre canal ao vivo. */
 internal val channelLookingNameRegex = Regex(
-    "(?i)^[\\p{L}0-9&.\\-\\s]{1,28}\\s(4K|FHD|UHD|HD|SD)[¹²³⁴⁵⁶⁷⁸⁹⁰]?$"
+    "(?i)^[\\p{L}0-9&.!+\\-\\s]{1,28}\\s(FHD|HD|SD)( H26[45])?[¹²³⁴⁵⁶⁷⁸⁹⁰]?$"
 )
 
 /**
@@ -98,7 +98,7 @@ object M3uParser {
                                 logoUrl = pendingLogo,
                                 groupTitle = group,
                                 streamUrl = line,
-                                mediaType = classify(group, pendingName ?: ""),
+                                mediaType = classify(group, pendingName ?: "", line),
                             )
                         )
                         pendingName = null
@@ -111,16 +111,35 @@ object M3uParser {
         return groupSeries(raw)
     }
 
-    /** Classifica pelo nome do grupo (group-title) — é o único sinal que a lista M3U dá. */
-    private fun classify(groupTitle: String, name: String): MediaType {
-        // Nome "puro de canal" (ex: "A&E FHD", "ESPN 1 4K") é sempre canal ao vivo, não importa
-        // o nome do grupo — painéis colocam esses canais duplicados dentro de categorias de
-        // filme/série (ex: "FILMES E SÉRIES", "CANAIS | UHD 4K") e isso confundia a classificação.
+    private val vodExtRegex = Regex("(?i)\\.(mp4|mkv|avi|mov|wmv|flv|m4v|webm)(\\?.*)?$")
+
+    /**
+     * Classifica cada item. Ordem de confiança:
+     * 1) o endereço do vídeo (/movie/, /series/, extensão .mp4/.mkv = VOD) — é o sinal mais
+     *    confiável, porque é o próprio painel dizendo de onde o arquivo vem;
+     * 2) se o endereço não decide (formato de canal ao vivo), usa nome e grupo como desempate.
+     */
+    private fun classify(groupTitle: String, name: String, url: String): MediaType {
+        val u = url.lowercase()
+        if (u.contains("/series/")) return MediaType.SERIES
+        if (u.contains("/movie/") || u.contains("/movies/") || u.contains("/vod/")) {
+            return if (seasonEpisodeRegex.containsMatchIn(name) || seasonEpisodeAltRegex.containsMatchIn(name)) MediaType.SERIES else MediaType.MOVIE
+        }
+        if (vodExtRegex.containsMatchIn(u)) {
+            return if (seasonEpisodeRegex.containsMatchIn(name) || seasonEpisodeAltRegex.containsMatchIn(name) ||
+                Regex("(?i)s[ée]rie|series|novela").containsMatchIn(groupTitle)) MediaType.SERIES else MediaType.MOVIE
+        }
+        // Daqui pra baixo o endereço tem formato de canal ao vivo; nome/grupo só desempatam.
+        return classifyByText(groupTitle, name)
+    }
+
+    private fun classifyByText(groupTitle: String, name: String): MediaType {
+        if (liveChannelCategoryRegex.containsMatchIn(groupTitle)) return MediaType.LIVE
         if (channelLookingNameRegex.matches(name.trim())) return MediaType.LIVE
         return when {
             Regex("(?i)s[ée]rie|series").containsMatchIn(groupTitle) -> MediaType.SERIES
             Regex("(?i)filme|movie|v[oó]d").containsMatchIn(groupTitle) -> MediaType.MOVIE
-            movieGenreGroupRegex.containsMatchIn(groupTitle) && !liveChannelCategoryRegex.containsMatchIn(groupTitle) -> MediaType.MOVIE
+            movieGenreGroupRegex.containsMatchIn(groupTitle) -> MediaType.MOVIE
             seasonEpisodeRegex.containsMatchIn(name) || seasonEpisodeAltRegex.containsMatchIn(name) -> MediaType.SERIES
             else -> MediaType.LIVE
         }
