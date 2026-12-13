@@ -759,6 +759,8 @@ private fun SettingsPanel(onForgetPlaylist: () -> Unit, onOpenContact: () -> Uni
         OutlinedButton(onClick = onOpenContact) {
             Text("Precisa de ajuda?")
         }
+        Spacer(Modifier.height(20.dp))
+        Text("Versão ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", color = TextSecondary, fontSize = 12.sp)
     }
 }
 
