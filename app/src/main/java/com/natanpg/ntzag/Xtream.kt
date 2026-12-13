@@ -135,7 +135,23 @@ object Xtream {
             }
         }
 
-        return result
+        // Alguns painéis colocam filmes inteiros dentro do catálogo "ao vivo" (get_live_streams),
+        // em categorias com nome de gênero (Drama, Ação, Terror, 4K...) — sem isso, o Filmes
+        // fica vazio e os filmes aparecem no Ao vivo. Reclassifica pelo nome da categoria.
+        return result.map { reclassifyByCategory(it) }
+    }
+
+    private val movieGenreGroupRegex = Regex(
+        "(?i)\\b(drama|com[ée]dia|a[çc][ãa]o|terror|animac?[ãa]o|document[áa]rio|suspense|romance|" +
+            "fic[çc][ãa]o\\s*cient[íi]fica|crime|fantasia|lan[çc]amentos|uhd|legendados?|dublados?)\\b"
+    )
+
+    /** Filmes vindos do catálogo "ao vivo" (categoria de gênero) viram MOVIE de verdade. */
+    private fun reclassifyByCategory(ch: Channel): Channel {
+        if (ch.mediaType == MediaType.LIVE && movieGenreGroupRegex.containsMatchIn(ch.groupTitle)) {
+            return ch.copy(mediaType = MediaType.MOVIE)
+        }
+        return ch
     }
 
     /** Busca os episódios (por temporada) de uma série específica — chamado só quando o usuário abre a série. */
