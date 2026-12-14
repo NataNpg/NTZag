@@ -150,7 +150,10 @@ object Xtream {
         // Esses "canais" não têm URL de transmissão própria aqui (só dá pra buscar via
         // get_series_info), e o canal de verdade já existe na lista de Ao vivo — então em vez de
         // criar uma entrada "ao vivo" sem link que só travaria o app, essas entradas são removidas.
-        return result.map { reclassifyByCategory(it) }
+        // Só tenta adivinhar filme pelo nome da categoria quando o painel não entregou filme
+        // nenhum pela rota própria (get_vod_streams vazio); senão confia no painel.
+        val panelHasVod = result.any { it.mediaType == MediaType.MOVIE }
+        return result.map { if (panelHasVod) it else reclassifyByCategory(it) }
             .filterNot { it.mediaType == MediaType.SERIES && channelLookingNameRegex.matches(it.name.trim()) }
     }
 

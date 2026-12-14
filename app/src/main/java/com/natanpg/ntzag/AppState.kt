@@ -27,6 +27,10 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
     var channels by mutableStateOf<List<Channel>>(emptyList())
         private set
 
+    /** Listas já separadas/ordenadas (calculadas fora da thread da tela). */
+    var catalog by mutableStateOf(Catalog.EMPTY)
+        private set
+
     var isLoading by mutableStateOf(false)
         private set
 
@@ -230,7 +234,9 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
                     kotlinx.coroutines.delay(2000L * attempt)
                 }
             } while (result.isFailure && isAutoLoad && isInvalidUrlError(result.exceptionOrNull()!!).not() && attempt < maxAttempts)
+            val built = result.getOrNull()?.let { list -> withContext(Dispatchers.Default) { Catalog.build(list) } }
             result.onSuccess {
+                catalog = built ?: Catalog.build(it)
                 channels = it
                 currentSource = source
                 isLoading = false
@@ -353,6 +359,7 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
     fun forgetPlaylist() {
         store.clear()
         channels = emptyList()
+        catalog = Catalog.EMPTY
         currentSource = null
         screen = Screen.Pairing
         startPairingServer()
@@ -360,7 +367,7 @@ class AppState(private val context: Context, private val scope: CoroutineScope) 
 
     /** Só pra pré-visualização das telas (testes de imagem); não é usado no app. */
     internal fun setForPreview(list: List<Channel>, favs: Set<String>, history: Map<String, WatchEntry>) {
-        channels = list; favorites = favs; watch = history; profiles = listOf("Perfil 1")
+        channels = list; catalog = Catalog.build(list); favorites = favs; watch = history; profiles = listOf("Perfil 1")
     }
 
     fun goTo(s: Screen) {

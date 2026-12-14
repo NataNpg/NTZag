@@ -53,22 +53,6 @@ import java.util.Locale
 
 private enum class SortMode(val label: String) { SERVER("Ordem do servidor"), RECENT("Adicionados recentemente"), AZ("Nome (A–Z)") }
 
-private val ptCollator: Collator = Collator.getInstance(Locale("pt", "BR")).apply { strength = Collator.PRIMARY }
-
-private fun sortItems(list: List<Channel>, mode: SortMode): List<Channel> = when (mode) {
-    SortMode.SERVER -> list
-    SortMode.AZ -> list.sortedWith { a, b -> ptCollator.compare(Tmdb.cleanTitle(a.name).first, Tmdb.cleanTitle(b.name).first) }
-    SortMode.RECENT ->
-        if (list.any { it.addedAt != null }) {
-            list.sortedByDescending { it.addedAt ?: 0L }
-        } else {
-            // Sem data do painel (comum em M3U): ano no nome, depois o que veio por último na lista.
-            list.withIndex()
-                .sortedWith(compareByDescending<IndexedValue<Channel>> { yearInName(it.value.name) ?: Tmdb.cleanTitle(it.value.name).second ?: 0 }.thenByDescending { it.index })
-                .map { it.value }
-        }
-}
-
 private fun nowText(): String = SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date())
 
 private const val SEL_ALL = "\u0000all"
@@ -82,8 +66,7 @@ fun HomeScreen(app: AppState, initialTab: Int = 0, initialPage: String? = null, 
     var movieId by rememberSaveable { mutableStateOf(initialPage?.takeIf { it.startsWith("m") }) }
     var seriesId by rememberSaveable { mutableStateOf(initialPage?.takeIf { it.startsWith("s") && it != "settings" }) }
 
-    val channels = app.channels
-    val byId = remember(channels) { channels.associateBy { it.id } }
+    val byId = app.catalog.byId
     val movie = movieId?.let { byId[it] }
     val series = seriesId?.let { byId[it] }
 
@@ -193,12 +176,10 @@ private fun TopNav(tab: Int, onTab: (Int) -> Unit, app: AppState, onSettings: ()
 
 @Composable
 private fun HomePage(app: AppState, byId: Map<String, Channel>, onOpen: (Channel) -> Unit, onSeeAll: (Int) -> Unit) {
-    val channels = app.channels
-    val movies = remember(channels) { channels.filter { it.mediaType == MediaType.MOVIE } }
-    val seriesList = remember(channels) { channels.filter { it.mediaType == MediaType.SERIES } }
-    val live = remember(channels) { channels.filter { it.mediaType == MediaType.LIVE } }
-    val recentMovies = remember(movies) { sortItems(movies, SortMode.RECENT).take(30) }
-    val recentSeries = remember(seriesList) { sortItems(seriesList, SortMode.RECENT).take(30) }
+    val cat = app.catalog
+    val live = cat.live
+    val recentMovies = remember(cat) { cat.recent(MediaType.MOVIE).take(30) }
+    val recentSeries = remember(cat) { cat.recent(MediaType.SERIES).take(30) }
 
     val continueItems = remember(app.watch, byId) {
         app.watch.values
@@ -558,13 +539,6 @@ private fun SearchDialog(initial: String, onDismiss: () -> Unit, onSearch: (Stri
     )
 }
 
-/** Grupos na ORDEM DO SERVIDOR (ordem em que aparecem na lista). */
-private fun groupsOf(list: List<Channel>): List<Pair<String, Int>> {
-    val counts = LinkedHashMap<String, Int>()
-    for (ch in list) counts[ch.groupTitle] = (counts[ch.groupTitle] ?: 0) + 1
-    return counts.toList()
-}
-
 // ============================================================================
 // Filmes / Séries: painel de categorias + grade de capas + ordenação
 // ============================================================================
@@ -577,25 +551,33 @@ private fun VodBrowser(app: AppState, kind: MediaType, onOpen: (Channel) -> Unit
     var sortName by rememberSaveable(key) { mutableStateOf(SortMode.SERVER.name) }
     val sort = SortMode.valueOf(sortName)
 
-    val all = remember(app.channels, kind) { app.channels.filter { it.mediaType == kind } }
-    val groups = remember(all) { groupsOf(all) }
-    val favs = remember(all, app.favorites) { all.filter { it.id in app.favorites } }
-    val recent = remember(all, app.watch) {
-        val ids = app.watch.values.sortedByDescending { it.lastWatched }.map { it.id }
-        val pos = ids.withIndex().associate { it.value to it.index }
-        all.filter { it.id in pos }.sortedBy { pos[it.id] }
+    val cat = app.catalog
+    val all = cat.of(kind)
+    val groups = cat.groups(kind)
+    val favIds = app.favorites
+    val watch = app.watch
+    val favCount = remember(all, favIds) { favIds.count { cat.byId[it]?.mediaType == kind } }
+    val recent = remember(all, watch) {
+        watch.values.sortedByDescending { it.lastWatched }.mapNotNull { e -> cat.byId[e.id]?.takeIf { it.mediaType == kind } }
     }
 
-    val shown = remember(all, selected, query, sort, favs, recent) {
-        val base = when (selected) {
-            SEL_ALL -> all
-            SEL_FAV -> favs
-            SEL_RECENT -> recent
-            else -> all.filter { it.groupTitle == selected }
+    // Filtrar/ordenar milhares de títulos fora da thread da tela (senão a TV trava).
+    var shownOrNull by remember(kind) { mutableStateOf<List<Channel>?>(null) }
+    LaunchedEffect(cat, selected, query, sort, favIds, recent) {
+        shownOrNull = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val base = when {
+                selected == SEL_RECENT -> recent
+                sort == SortMode.AZ -> cat.az(kind)
+                sort == SortMode.RECENT -> cat.recent(kind)
+                else -> all
+            }
+            base.filter { ch ->
+                (selected == SEL_ALL || selected == SEL_RECENT || (selected == SEL_FAV && ch.id in favIds) || ch.groupTitle == selected) &&
+                    (query.isBlank() || ch.name.contains(query, ignoreCase = true))
+            }
         }
-        val filtered = if (query.isBlank()) base else base.filter { it.name.contains(query, ignoreCase = true) }
-        if (selected == SEL_RECENT) filtered else sortItems(filtered, sort)
     }
+    val shown = shownOrNull.orEmpty()
 
     Row(Modifier.fillMaxSize()) {
         CategoryPanel(
@@ -604,7 +586,7 @@ private fun VodBrowser(app: AppState, kind: MediaType, onOpen: (Channel) -> Unit
             query = query,
             onQuery = { query = it },
             recentCount = recent.size,
-            favCount = favs.size,
+            favCount = favCount,
             totalCount = all.size,
             groups = groups,
             selected = selected,
@@ -622,7 +604,9 @@ private fun VodBrowser(app: AppState, kind: MediaType, onOpen: (Channel) -> Unit
                 Spacer(Modifier.weight(1f))
                 SortDropdown(sort) { sortName = it.name }
             }
-            if (shown.isEmpty()) {
+            if (shownOrNull == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Accent) }
+            } else if (shown.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(if (selected == SEL_FAV) "Nenhum favorito ainda." else "Nada por aqui.", color = TextDim, fontSize = 15.sp)
                 }
@@ -681,21 +665,25 @@ private fun LiveBrowser(app: AppState) {
     var query by rememberSaveable { mutableStateOf("") }
     var previewId by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val all = remember(app.channels) { app.channels.filter { it.mediaType == MediaType.LIVE } }
-    val groups = remember(all) { groupsOf(all) }
-    val favs = remember(all, app.favorites) { all.filter { it.id in app.favorites } }
+    val cat = app.catalog
+    val all = cat.live
+    val groups = cat.liveGroups
+    val favIds = app.favorites
+    val favCount = remember(all, favIds) { favIds.count { cat.byId[it]?.mediaType == MediaType.LIVE } }
     val recent = remember(all, app.watch) {
-        val pos = app.watch.values.sortedByDescending { it.lastWatched }.map { it.id }.withIndex().associate { it.value to it.index }
-        all.filter { it.id in pos }.sortedBy { pos[it.id] }
+        app.watch.values.sortedByDescending { it.lastWatched }.mapNotNull { e -> cat.byId[e.id]?.takeIf { it.mediaType == MediaType.LIVE } }
     }
-    val shown = remember(all, selected, query, favs, recent) {
-        val base = when (selected) {
-            SEL_ALL -> all; SEL_FAV -> favs; SEL_RECENT -> recent
-            else -> all.filter { it.groupTitle == selected }
+    var shown by remember { mutableStateOf<List<Channel>>(emptyList()) }
+    LaunchedEffect(cat, selected, query, favIds, recent) {
+        shown = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val base = if (selected == SEL_RECENT) recent else all
+            base.filter { ch ->
+                (selected == SEL_ALL || selected == SEL_RECENT || (selected == SEL_FAV && ch.id in favIds) || ch.groupTitle == selected) &&
+                    (query.isBlank() || ch.name.contains(query, ignoreCase = true))
+            }
         }
-        if (query.isBlank()) base else base.filter { it.name.contains(query, ignoreCase = true) }
     }
-    val preview = previewId?.let { id -> all.firstOrNull { it.id == id } }
+    val preview = previewId?.let { cat.byId[it] }
     var now by remember { mutableStateOf(nowText()) }
     LaunchedEffect(Unit) { while (true) { now = nowText(); delay(20_000) } }
 
@@ -706,7 +694,7 @@ private fun LiveBrowser(app: AppState) {
             query = query,
             onQuery = { query = it },
             recentCount = recent.size,
-            favCount = favs.size,
+            favCount = favCount,
             totalCount = all.size,
             groups = groups,
             selected = selected,

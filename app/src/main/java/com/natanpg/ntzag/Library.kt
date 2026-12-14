@@ -10,7 +10,7 @@ enum class MediaType { LIVE, MOVIE, SERIES }
  */
 internal val movieGenreGroupRegex = Regex(
     "(?i)\\b(drama|com[ée]dia|a[çc][ãa]o|terror|animac?[ãa]o|document[áa]rio|suspense|romance|" +
-        "fic[çc][ãa]o\\s*cient[íi]fica|crime|fantasia|lan[çc]amentos|uhd|legendados?|dublados?|faroeste|guerra|religios[oa]s?|fam[íi]lia|nacionais|reels|shorts|infantil|aventura|musicais?|biografia)\\b"
+        "fic[çc][ãa]o\\s*cient[íi]fica|crime|fantasia|lan[çc]amentos|uhd|legendados?|dublados?|faroeste|guerra|fam[íi]lia|nacionais|reels|shorts|infantil|aventura|musicais?|biografia)\\b"
 )
 
 /** Categoria que já se declara canal ao vivo (ex: "CANAIS | UHD 4K") — nunca reclassifica como filme/série,
@@ -138,7 +138,6 @@ object M3uParser {
                                 logoUrl = pendingLogo,
                                 groupTitle = group,
                                 streamUrl = line,
-                                mediaType = classify(group, pendingName ?: "", line),
                             )
                         )
                         pendingName = null
@@ -148,8 +147,22 @@ object M3uParser {
                 }
             }
         }
-        return groupSeries(raw)
+        // Lista "estruturada": o painel já marca filme com /movie/ e série com /series/ no endereço.
+        // Nesse caso o endereço é a verdade e TODO o resto é canal ao vivo — o nome da categoria
+        // engana (ex.: "24 Horas | Series" e "RELIGIOSO" são canais). Só quando a lista não tem
+        // essa marcação é que o app tenta adivinhar pelo nome do grupo.
+        val vodByUrl = raw.count { isVodUrl(it.streamUrl.lowercase()) }
+        val structured = vodByUrl >= 20 || (raw.isNotEmpty() && vodByUrl * 100 >= raw.size)
+        val classified = raw.map { it.copy(mediaType = classify(it.groupTitle, it.name, it.streamUrl, structured)) }
+        return groupSeries(classified)
     }
+
+    private fun isVodUrl(u: String) =
+        u.contains("/series/") || u.contains("/movie/") || u.contains("/movies/") || u.contains("/vod/") || vodExtRegex.containsMatchIn(u)
+
+    private val seriesGroupRegex = Regex("(?i)s[ée]rie|series|novela")
+    private val seriesWordRegex = Regex("(?i)s[ée]rie|series")
+    private val movieWordRegex = Regex("(?i)filme|movie|v[oó]d")
 
     private val vodExtRegex = Regex("(?i)\\.(mp4|mkv|avi|mov|wmv|flv|m4v|webm)(\\?.*)?$")
 
@@ -159,7 +172,7 @@ object M3uParser {
      *    confiável, porque é o próprio painel dizendo de onde o arquivo vem;
      * 2) se o endereço não decide (formato de canal ao vivo), usa nome e grupo como desempate.
      */
-    private fun classify(groupTitle: String, name: String, url: String): MediaType {
+    private fun classify(groupTitle: String, name: String, url: String, structured: Boolean): MediaType {
         val u = url.lowercase()
         if (u.contains("/series/")) return MediaType.SERIES
         if (u.contains("/movie/") || u.contains("/movies/") || u.contains("/vod/")) {
@@ -167,9 +180,10 @@ object M3uParser {
         }
         if (vodExtRegex.containsMatchIn(u)) {
             return if (seasonEpisodeRegex.containsMatchIn(name) || seasonEpisodeAltRegex.containsMatchIn(name) ||
-                Regex("(?i)s[ée]rie|series|novela").containsMatchIn(groupTitle)) MediaType.SERIES else MediaType.MOVIE
+                seriesGroupRegex.containsMatchIn(groupTitle)) MediaType.SERIES else MediaType.MOVIE
         }
-        // Daqui pra baixo o endereço tem formato de canal ao vivo; nome/grupo só desempatam.
+        if (structured) return MediaType.LIVE
+        // Lista sem marcação no endereço: nome/grupo desempatam.
         return classifyByText(groupTitle, name)
     }
 
@@ -177,8 +191,8 @@ object M3uParser {
         if (liveChannelCategoryRegex.containsMatchIn(groupTitle)) return MediaType.LIVE
         if (channelLookingNameRegex.matches(name.trim())) return MediaType.LIVE
         return when {
-            Regex("(?i)s[ée]rie|series").containsMatchIn(groupTitle) -> MediaType.SERIES
-            Regex("(?i)filme|movie|v[oó]d").containsMatchIn(groupTitle) -> MediaType.MOVIE
+            seriesWordRegex.containsMatchIn(groupTitle) -> MediaType.SERIES
+            movieWordRegex.containsMatchIn(groupTitle) -> MediaType.MOVIE
             movieGenreGroupRegex.containsMatchIn(groupTitle) -> MediaType.MOVIE
             seasonEpisodeRegex.containsMatchIn(name) || seasonEpisodeAltRegex.containsMatchIn(name) -> MediaType.SERIES
             else -> MediaType.LIVE
