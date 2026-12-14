@@ -52,32 +52,19 @@ class MainActivity : ComponentActivity() {
                     },
                     onManualSubmit = { source -> appState.submitManual(source) }
                 )
-                is Screen.Home -> stateHolder.SaveableStateProvider("home") { HomeScreen(
-                    channels = appState.channels,
-                    favorites = appState.favorites,
-                    onToggleFavorite = { channel -> appState.toggleFavorite(channel.id) },
-                    profiles = appState.profiles,
-                    activeProfile = appState.activeProfile,
-                    onSwitchProfile = { name -> appState.switchProfile(name) },
-                    onAddProfile = { name -> appState.addProfile(name) },
-                    accountValidity = appState.accountValidity,
-                    onPlay = { channel ->
-                        previousScreen.value = Screen.Home
-                        appState.goTo(Screen.Player(channel))
-                    },
-                    onLoadSeriesEpisodes = { series, onResult -> appState.loadSeriesEpisodes(series, onResult) },
-                    onLoadDetails = { item, onResult -> appState.loadDetails(item, onResult) },
-                    onForgetPlaylist = { appState.forgetPlaylist() },
-                    onOpenContact = {
-                        previousScreen.value = Screen.Home
-                        appState.goTo(Screen.Contact)
-                    }
-                ) }
+                is Screen.Home -> stateHolder.SaveableStateProvider("home") {
+                    HomeScreen(
+                        app = appState,
+                        onOpenContact = {
+                            previousScreen.value = Screen.Home
+                            appState.goTo(Screen.Contact)
+                        },
+                    )
+                }
                 is Screen.Contact -> ContatoTeste(onBack = { appState.goTo(previousScreen.value) })
-                is Screen.Player -> PlayerScreen(
-                    channel = screen.channel,
-                    onBack = { appState.goTo(Screen.Home) }
-                )
+                is Screen.Player -> androidx.compose.runtime.key(screen) {
+                    PlayerScreen(app = appState, screen = screen, onBack = { appState.goTo(Screen.Home) })
+                }
             }
         }
     }

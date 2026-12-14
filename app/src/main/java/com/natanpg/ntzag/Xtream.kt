@@ -217,12 +217,25 @@ object Xtream {
                 var title: String? = null
                 var episodeNum: String? = null
                 var ext: String? = null
+                var plot: String? = null
+                var image: String? = null
+                var duration: String? = null
                 readObjectFields(reader) { field ->
                     when (field) {
                         "id" -> episodeId = nextStringOrNull(reader)
                         "title" -> title = nextStringOrNull(reader)
                         "episode_num" -> episodeNum = nextStringOrNull(reader)
                         "container_extension" -> ext = nextStringOrNull(reader)
+                        "info" -> if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                            readObjectFields(reader) { f ->
+                                when (f) {
+                                    "plot" -> plot = nextStringOrNull(reader)
+                                    "movie_image" -> image = nextStringOrNull(reader)
+                                    "duration" -> duration = nextStringOrNull(reader)
+                                    else -> reader.skipValue()
+                                }
+                            }
+                        } else reader.skipValue()
                         else -> reader.skipValue()
                     }
                 }
@@ -236,8 +249,12 @@ object Xtream {
                         Channel(
                             id = "series_ep_$id",
                             name = name,
-                            logoUrl = null,
+                            logoUrl = image?.ifBlank { null },
                             groupTitle = if (seasonNumber != null) "Temporada $seasonNumber" else seasonName,
+                            season = seasonNumber,
+                            episode = episodeNum?.toIntOrNull(),
+                            plot = plot?.ifBlank { null },
+                            duration = duration?.ifBlank { null },
                             streamUrl = streamUrl,
                             mediaType = MediaType.SERIES,
                         )

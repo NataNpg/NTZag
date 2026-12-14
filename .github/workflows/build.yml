@@ -50,6 +50,7 @@ jobs:
       - name: Build release APKs
         env:
           NTZAG_KEYSTORE_PASSWORD: ${{ secrets.NTZAG_KEYSTORE_PASSWORD }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           NTZAG_KEY_ALIAS: ${{ secrets.NTZAG_KEY_ALIAS }}
           NTZAG_KEY_PASSWORD: ${{ secrets.NTZAG_KEY_PASSWORD }}
         run: ./gradlew assembleRelease --stacktrace

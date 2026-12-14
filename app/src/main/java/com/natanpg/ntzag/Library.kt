@@ -42,6 +42,12 @@ data class Channel(
     val embeddedEpisodes: List<Channel>? = null,
     /** Quando o item foi adicionado no painel (segundos Unix), se o painel informar — usado em "Recentes". */
     val addedAt: Long? = null,
+    /** Só para episódios: temporada e número do episódio. */
+    val season: Int? = null,
+    val episode: Int? = null,
+    /** Só para episódios (Xtream): sinopse e duração que o painel mandar. */
+    val plot: String? = null,
+    val duration: String? = null,
 )
 
 /** Informações extras de filme/série (sinopse etc.), buscadas só quando o usuário abre o item. */
@@ -199,7 +205,11 @@ object M3uParser {
                 { episodeOf(it.name) ?: 0 },
             )).map { ep ->
                 val season = seasonOf(ep.name)
-                ep.copy(groupTitle = if (season != null) "Temporada $season" else ep.groupTitle)
+                ep.copy(
+                    groupTitle = if (season != null) "Temporada $season" else ep.groupTitle,
+                    season = season,
+                    episode = episodeOf(ep.name),
+                )
             }
             Channel(
                 id = "m3u_series_${seriesName.hashCode()}",

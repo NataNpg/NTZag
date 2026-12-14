@@ -32,14 +32,39 @@ object QrCode {
 class PairingServer(
     port: Int,
     private val onPlaylistReceived: (PlaylistSource) -> Unit,
+    private val onTmdbKey: ((String) -> Unit)? = null,
 ) : NanoHTTPD(port) {
 
     override fun serve(session: IHTTPSession): Response {
         return when {
             session.method == Method.POST && session.uri == "/submit" -> handleSubmit(session)
+            session.method == Method.POST && session.uri == "/tmdb" -> handleTmdb(session)
+            onTmdbKey != null -> newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", page(tmdbForm()))
             else -> newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", formHtml())
         }
     }
+
+    private fun handleTmdb(session: IHTTPSession): Response {
+        val files = HashMap<String, String>()
+        runCatching { session.parseBody(files) }
+        val k = session.parms["key"]?.trim().orEmpty()
+        if (k.length < 20) {
+            return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", page("<p class='err'>Chave muito curta — cola a chave inteira.</p>" + tmdbForm()))
+        }
+        onTmdbKey?.invoke(k)
+        return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", page("<h2>Pronto! ✅</h2><p>Chave enviada. Pode voltar pra TV.</p>"))
+    }
+
+    private fun tmdbForm() = """
+        <h2>Chave do TMDB — NTZag</h2>
+        <p style="color:#b9a8d6;font-size:14px">Crie uma conta grátis em themoviedb.org → Configurações → API, e cole aqui a
+        <b>Chave da API</b> (32 letras/números) ou o <b>Token de leitura</b>.</p>
+        <form method="POST" action="/tmdb">
+          <label>Chave da API do TMDB</label>
+          <input type="text" name="key" autocomplete="off" required>
+          <button type="submit">Enviar pra TV</button>
+        </form>
+    """.trimIndent()
 
     private fun handleSubmit(session: IHTTPSession): Response {
         val files = HashMap<String, String>()
@@ -118,14 +143,14 @@ class PairingServer(
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>NTZag</title>
           <style>
-            body { font-family: sans-serif; background:#0b1426; color:#fff; padding:24px; max-width:480px; margin:0 auto; }
-            h2 { color:#4fc3ff; }
-            label { display:block; margin-top:14px; font-size:14px; color:#9fb3cc; }
-            input { width:100%; box-sizing:border-box; padding:10px; margin-top:4px; border-radius:6px; border:1px solid #2a3a5c; background:#15223b; color:#fff; font-size:15px; }
-            button[type=submit] { margin-top:20px; width:100%; padding:12px; border:none; border-radius:6px; background:#2fb4ff; color:#06131f; font-weight:bold; font-size:16px; }
+            body { font-family: sans-serif; background:#120a1f; color:#fff; padding:24px; max-width:480px; margin:0 auto; }
+            h2 { color:#b57bff; }
+            label { display:block; margin-top:14px; font-size:14px; color:#b9a8d6; }
+            input { width:100%; box-sizing:border-box; padding:10px; margin-top:4px; border-radius:6px; border:1px solid #3a2a55; background:#1e1430; color:#fff; font-size:15px; }
+            button[type=submit] { margin-top:20px; width:100%; padding:12px; border:none; border-radius:6px; background:#9b4dff; color:#ffffff; font-weight:bold; font-size:16px; }
             .tabs { display:flex; gap:8px; margin-bottom:10px; }
-            .tab { flex:1; padding:10px; border-radius:6px; border:1px solid #2a3a5c; background:#15223b; color:#9fb3cc; }
-            .tab.active { background:#2fb4ff; color:#06131f; font-weight:bold; }
+            .tab { flex:1; padding:10px; border-radius:6px; border:1px solid #3a2a55; background:#1e1430; color:#b9a8d6; }
+            .tab.active { background:#9b4dff; color:#ffffff; font-weight:bold; }
             .err { color:#ff6b6b; }
           </style>
         </head>

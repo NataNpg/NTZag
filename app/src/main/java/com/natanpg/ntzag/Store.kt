@@ -5,7 +5,7 @@ import android.content.Context
 /**
  * Preferências simples: guarda a lista (M3U ou Xtream) que o usuário importou pelo QR code.
  */
-class Store(context: Context) {
+class Store(private val context: Context) {
     private val prefs = context.getSharedPreferences("ntzag_store", Context.MODE_PRIVATE)
 
     fun savePlaylist(source: PlaylistSource) {
@@ -70,5 +70,75 @@ class Store(context: Context) {
 
     fun setActiveProfile(name: String) {
         prefs.edit().putString("active_profile", name).apply()
+    }
+
+    // ---------- TMDB ----------
+
+    fun getTmdbKey(): String = prefs.getString("tmdb_key", null) ?: ""
+
+    fun setTmdbKey(key: String) {
+        prefs.edit().putString("tmdb_key", key.trim()).commit()
+    }
+
+    // ---------- progresso ("continuar assistindo") ----------
+
+    private val progress = context.getSharedPreferences("ntzag_progress", Context.MODE_PRIVATE)
+    private val sep = "\u0001"
+
+    fun getWatch(profile: String): Map<String, WatchEntry> {
+        val prefix = "$profile|"
+        val out = HashMap<String, WatchEntry>()
+        for ((k, v) in progress.all) {
+            if (!k.startsWith(prefix) || v !is String) continue
+            val id = k.removePrefix(prefix)
+            WatchEntry.decode(id, v.split(sep))?.let { out[id] = it }
+        }
+        return out
+    }
+
+    fun saveWatch(profile: String, e: WatchEntry) {
+        progress.edit().putString("$profile|${e.id}", e.encode().joinToString(sep)).apply()
+    }
+}
+
+/** Uma entrada do histórico: onde o usuário parou num filme/episódio/canal. */
+data class WatchEntry(
+    val id: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val lastWatched: Long,
+    val count: Int,
+    val name: String,
+    val logo: String?,
+    val url: String,
+    val type: MediaType,
+    /** Para episódio: id da série (capa) dona dele. */
+    val parentId: String?,
+    val season: Int?,
+    val episode: Int?,
+    val group: String,
+) {
+    val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val finished: Boolean get() = durationMs > 0 && fraction >= 0.95f
+
+    fun encode() = listOf(
+        positionMs.toString(), durationMs.toString(), lastWatched.toString(), count.toString(),
+        name, logo ?: "", url, type.name, parentId ?: "", season?.toString() ?: "", episode?.toString() ?: "", group,
+    )
+
+    fun toChannel() = Channel(
+        id = id, name = name, logoUrl = logo, groupTitle = group, streamUrl = url, mediaType = type,
+        season = season, episode = episode,
+    )
+
+    companion object {
+        fun decode(id: String, p: List<String>): WatchEntry? = runCatching {
+            WatchEntry(
+                id = id,
+                positionMs = p[0].toLong(), durationMs = p[1].toLong(), lastWatched = p[2].toLong(), count = p[3].toInt(),
+                name = p[4], logo = p[5].ifBlank { null }, url = p[6], type = MediaType.valueOf(p[7]),
+                parentId = p[8].ifBlank { null }, season = p[9].toIntOrNull(), episode = p[10].toIntOrNull(), group = p[11],
+            )
+        }.getOrNull()
     }
 }
